@@ -29,6 +29,21 @@ def _now() -> _dt.datetime:
     return _dt.datetime.now(_dt.timezone.utc)
 
 
+def _is_cloudflare(address) -> bool:
+    return any(address in network for network in _CLOUDFLARE if network.version == address.version)
+
+
+def address_warning(admin_ip: Optional[str]) -> Optional[str]:
+    """A warning when the server does not see the Super Admin's own public address: then it does
+    not see visitors' either, and address blocks may miss or hit the wrong ones."""
+    ip = restrictions.normalise_ip(admin_ip)
+    address = ipaddress.ip_address(ip) if ip else None
+    if address is not None and address.is_global and not _is_cloudflare(address):
+        return None
+    return ("The server sees your own address as a private, proxy or unreadable one, so address blocks "
+            "may not work. Check the proxy settings before relying on them.")
+
+
 def _blockable_address(target: str, admin_ip: Optional[str]) -> str:
     ip = restrictions.normalise_ip(target)
     if ip is None:
@@ -36,7 +51,7 @@ def _blockable_address(target: str, admin_ip: Optional[str]) -> str:
     address = ipaddress.ip_address(ip)
     if not address.is_global or address.is_multicast:
         raise CaseError(422, "Private, local and reserved addresses cannot be blocked: they may be your own servers.")
-    if any(address in network for network in _CLOUDFLARE if network.version == address.version):
+    if _is_cloudflare(address):
         raise CaseError(422, "This is a Cloudflare address. Blocking it would block many visitors.")
     if ip == restrictions.normalise_ip(admin_ip):
         raise CaseError(422, "This is the address you are using now.")
@@ -96,6 +111,8 @@ def create_restriction(admin: str, *, kind: str, target: str, feature: Optional[
     warnings = [] if restrictions.refresh() else ["Saved, but it may not be enforced yet: the list could not be reloaded."]
     if kind == "ip" and not restrictions.ip_blocking_enabled():
         warnings.append("Saved, but address blocking is switched off on the server (SECURITY_IP_BLOCKING).")
+    if kind == "ip" and address_warning(admin_ip):
+        warnings.append(address_warning(admin_ip))
     _audit(admin, "restriction.create", "security_restriction", saved[0]["id"], reason=reason, ip=admin_ip,
            details={"kind": kind, "target": target, "feature": feature, "expires_at": expires,
                     "incident_id": incident_id})
@@ -119,6 +136,35 @@ def revoke_restriction(admin: str, restriction_id: int, reason: str, admin_ip: O
     return {"restriction": row, "warnings": warnings}
 
 
+def _forget_sign_in_state(business_id: int) -> bool:
+    """Drop what this process remembers about a business's sessions, so a change applies at once."""
+    try:
+        import core.auth as auth
+        auth._pwd_ts_cache.pop(business_id, None)
+        auth._active_cache.pop(business_id, None)
+        from crud.businesses import _biz_cache_clear
+        _biz_cache_clear()
+        return True
+    except Exception as exc:
+        log.warning("containment: cache not cleared (%s)", type(exc).__name__)
+        return False
+
+
+def close_live_sessions(business_id: int) -> bool:
+    """Close the business's open live-inbox connections. Call from a worker thread (a plain `def`
+    route). False if they could not be closed. Reaches this server process only; the check on each
+    ping covers connections held elsewhere."""
+    _forget_sign_in_state(business_id)     # first, or a reconnect is judged on the old state
+    try:
+        from anyio import from_thread
+        from routes import webhook_routes
+        from_thread.run(webhook_routes.manager.close_business, business_id)
+        return True
+    except Exception as exc:
+        log.warning("containment: live connections not closed (%s)", type(exc).__name__)
+        return False
+
+
 def sign_out_business(admin: str, business_id: int, reason: str, incident_id: Optional[int],
                       admin_ip: Optional[str]) -> dict:
     """End every signed-in session of a business. The password is not changed: moving
@@ -131,15 +177,10 @@ def sign_out_business(admin: str, business_id: int, reason: str, incident_id: Op
     if not saved:
         raise CaseError(503, "Could not end the sessions.")
     warnings = []
-    try:                                   # drop cached sign-in state so it takes effect at once
-        import core.auth as auth
-        auth._pwd_ts_cache.pop(business_id, None)
-        auth._active_cache.pop(business_id, None)
-        from crud.businesses import _biz_cache_clear
-        _biz_cache_clear()
-    except Exception as exc:
-        log.warning("containment: cache not cleared (%s)", type(exc).__name__)
+    if not _forget_sign_in_state(business_id):
         warnings.append("It may take a minute to take effect.")
+    if not close_live_sessions(business_id):
+        warnings.append("Open live inboxes could not be closed. Restart the service to close them.")
     _audit(admin, "business.sessions_revoked", "business", business_id, reason=reason, ip=admin_ip,
            details={"password_changed": False, "incident_id": incident_id})
     warnings += _note_incident(incident_id, admin, f"Signed business {business_id} out everywhere. Reason: {reason}")

@@ -23,6 +23,7 @@ from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Depends, Request
 from pydantic import BaseModel, validator
+from starlette.concurrency import run_in_threadpool
 
 import crud
 from core.auth import require_business
@@ -110,7 +111,9 @@ async def retention_send_win_back(body: WinBackFireRequest, user=Depends(require
     if len(body.message) > 1024:
         raise HTTPException(400, "Message too long (max 1024 chars)")
 
-    result = CampaignService.run(
+    # Off the event loop, so other requests (including a restriction being applied) are handled meanwhile.
+    result = await run_in_threadpool(
+        CampaignService.run,
         business_id=bid,
         audience=body.audience,
         message=body.message,
@@ -510,6 +513,7 @@ async def run_scheduled_campaigns(request: Request):
     processed, sent_total, failed_total = 0, 0, 0
     skipped_claimed = 0
     skipped_unverified = 0
+    skipped_restricted = 0
     stalled = _fail_stalled_campaigns(supabase)
 
     try:
@@ -538,6 +542,13 @@ async def run_scheduled_campaigns(request: Request):
             skipped_unverified += 1
             continue
 
+        # A restricted account's campaign also stays pending, and goes out on the first run after the
+        # restriction ends unless it is cancelled before then.
+        from services.restrictions import feature_blocked
+        if feature_blocked(bid, "campaigns"):
+            skipped_restricted += 1
+            continue
+
         # Claim BEFORE sending: another run (retry, deploy overlap) or an earlier crashed run
         # must never cause a second send of the same campaign.
         if not _claim_scheduled_campaign(supabase, campaign_id):
@@ -546,13 +557,21 @@ async def run_scheduled_campaigns(request: Request):
             continue
 
         try:
-            result = CampaignService.run(
+            result = await run_in_threadpool(
+                CampaignService.run,
                 business_id=bid,
                 audience=audience,
                 message=message,
                 personalise_msg=True,
                 dry_run=False,
             )
+            if result.get("restricted") or (result.get("stopped_restricted")
+                                            and not result.get("sent") and not result.get("failed")):
+                # Restricted after the check above, before anything went out: hand the claim back.
+                (supabase.table("scheduled_campaigns").update({"status": "pending", "sent_at": None})
+                 .eq("id", campaign_id).eq("business_id", bid).in_("status", ["processing", "pending"]).execute())
+                skipped_restricted += 1
+                continue
             # Reached nobody (zero sent) is ALWAYS 'failed', never 'sent'.
             status     = "sent" if result.get("sent", 0) > 0 else "failed"
             sent_total += result.get("sent", 0)
@@ -590,6 +609,7 @@ async def run_scheduled_campaigns(request: Request):
         "failed":    failed_total,
         "skipped_already_claimed": skipped_claimed,
         "skipped_unverified_email": skipped_unverified,
+        "skipped_restricted": skipped_restricted,
         "interrupted_marked_failed": stalled,
         "results": results,
     }

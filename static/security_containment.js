@@ -89,7 +89,7 @@
       const data = await apiFetch(`${BASE}/restrictions?${query({ include_ended: byId('sc-c-ended').checked ? 'true' : '', page })}`);
       if (!data || !current()) return;
       state.features = data.features || {};
-      byId('sc-c-status').textContent = `Your address: ${data.your_address || 'unknown'} · Address blocking is ${data.ip_blocking_enabled ? 'on' : 'OFF on the server'}`;
+      byId('sc-c-status').textContent = `Your address: ${data.your_address || 'unknown'} · Address blocking is ${data.ip_blocking_enabled ? 'on' : 'OFF on the server'}${data.address_warning ? ' · ' + data.address_warning : ''}`;
       pager('sc-restrictions', page, data.has_more);
       if (!data.available) { body.innerHTML = emptyRow(7, data.problem || 'Unavailable.'); return; }
       const rows = data.restrictions || [];

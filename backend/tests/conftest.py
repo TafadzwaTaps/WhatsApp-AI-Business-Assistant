@@ -123,5 +123,6 @@ def _security_events_stay_in_memory():
         from services import restrictions
         patch.setattr(restrictions, "_refresh_in_background", lambda: None)
         restrictions._reset_for_tests()
+        restrictions._first_read.set()        # no start-up read in tests unless a test asks for one
         yield
         restrictions._reset_for_tests()

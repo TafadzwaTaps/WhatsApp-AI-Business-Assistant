@@ -14,6 +14,7 @@ import logging
 from fastapi import APIRouter, Request, HTTPException, Depends, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, PlainTextResponse
 from starlette.concurrency import run_in_threadpool
+from starlette.websockets import WebSocketState
 from pydantic import BaseModel
 
 import crud
@@ -425,6 +426,11 @@ async def _handle_one_message(data: dict) -> dict:
                 return {"status": "ok"}
 
             if direct_reply and business:
+                from services.restrictions import feature_blocked
+                if await run_in_threadpool(feature_blocked, business["id"], "ai_replies"):
+                    direct_reply = ""      # restricted: only generate_reply()'s pause notice goes out
+                    text = "hi"
+            if direct_reply and business:
                 # Business just selected — send confirmation immediately,
                 # then fall through to generate_reply() for the welcome greeting
                 _send_direct(phone_number_id, SHARED_WA_TOKEN, customer_phone, direct_reply)
@@ -528,6 +534,12 @@ async def _handle_one_message(data: dict) -> dict:
         log.error("STEP 6 SKIP — conversation state unreadable, not replying  phone=%s", _mask_phone(customer_phone))
         return {"status": "ok"}
 
+    # A Super Admin restriction on this business's AI replies: skip every paid AI call and automatic
+    # reply below, so the message reaches generate_reply(), which sends only its pause notice.
+    # Consent keywords (STOP and the like) are still answered.
+    from services.restrictions import feature_blocked
+    _ai_restricted = await run_in_threadpool(feature_blocked, business["id"], "ai_replies")
+
     # STEP 6: Generate AI reply
     try:
         products = await run_in_threadpool(crud.get_products, business["id"])
@@ -544,7 +556,7 @@ async def _handle_one_message(data: dict) -> dict:
             # (missing OPENAI_API_KEY, network failure, empty transcript).
             audio_obj = msg_obj.get("audio", {})
             media_id  = audio_obj.get("id", "")
-            if media_id and token:
+            if media_id and token and not _ai_restricted:
                 # C1: transcription costs money, so it passes the same per-business /
                 # per-conversation LLM budget gate as image analysis and is recorded in usage.
                 _v_ok, _v_session, _v_cost = True, {}, None
@@ -590,7 +602,7 @@ async def _handle_one_message(data: dict) -> dict:
 
             if not voice_transcript and _in_handoff:
                 return {"status": "ok"}      # a human owns this chat: no automatic fallback reply
-            if not voice_transcript:
+            if not voice_transcript and not _ai_restricted:
                 reply = (
                     "🎤 Sorry, I couldn't understand that voice message. "
                     "Could you try again or type your order instead? "
@@ -610,8 +622,9 @@ async def _handle_one_message(data: dict) -> dict:
             # message's text and fall through into the normal pipeline
             # below (language detection, generate_reply, etc.) exactly
             # like any typed message.
-            text = voice_transcript
-            log.info("🎤 voice note transcribed  phone=%s  len=%d", _mask_phone(customer_phone), len(text))
+            text = voice_transcript or text      # stays "[voice_note]" while AI replies are restricted
+            if voice_transcript:
+                log.info("🎤 voice note transcribed  phone=%s  len=%d", _mask_phone(customer_phone), len(text))
 
         # ── Multi-language: explicit customer language-switch request ──────
         # New module, additive only — never touches generate_reply() or the
@@ -626,7 +639,7 @@ async def _handle_one_message(data: dict) -> dict:
             log.debug("language switch check failed (ignored): %s", exc)
             switch_reply = None
 
-        if switch_reply and not _in_handoff:
+        if switch_reply and not _in_handoff and not _ai_restricted:
             try:
                 out_msg = crud.create_message(
                     customer["id"], business["id"], switch_reply, "outgoing", sender_type="ai",
@@ -699,7 +712,7 @@ async def _handle_one_message(data: dict) -> dict:
         # this phase; turn it on (Render env var, no redeploy needed) once
         # a few days of intent.classified logs show the classifier's
         # "unknown" rate on real traffic is low enough to trust.
-        if not is_from_agent and not message_has_image and not text.startswith("["):
+        if not (is_from_agent or message_has_image or text.startswith("[") or _ai_restricted):
             try:
                 # Phase 3: resolve elliptical replies ("two." after "which
                 # one?" -> "chicken.") against the customer's own last few
@@ -828,7 +841,7 @@ async def _handle_one_message(data: dict) -> dict:
         # download/analysis failure) behaves exactly as it did before this
         # phase.
         image_analysis = None
-        if image_media_id and not is_from_agent and not _in_handoff:
+        if image_media_id and not (is_from_agent or _in_handoff or _ai_restricted):
             try:
                 from core import plan_guard as _pg_img
                 _img_allowed_plan = _pg_img.feature_access(
@@ -941,7 +954,7 @@ async def _handle_one_message(data: dict) -> dict:
         # least reflects what they were actually in the middle of, rather
         # than sounding like their message was never processed at all.
         # A human owns this chat (or we cannot tell): never send the generic apology over them.
-        if _in_handoff is not False:
+        if _in_handoff is not False or _ai_restricted:
             return {"status": "ok"}
         try:
             from services._ai_state import _get_state
@@ -1253,6 +1266,19 @@ def _ws_origin_allowed(origin: str, host: str) -> bool:
     return origin.rstrip("/") in allowed
 
 
+def _ws_session_current(payload: dict, business_id: int) -> bool:
+    """False once a business owner's session has been ended by a password change, a sign-out
+    everywhere or a suspension. Support and Super Admin sessions are not affected."""
+    if payload.get("role") != "business" or payload.get("impersonated_by"):
+        return True
+    from core.auth import _get_current_password_changed_at, _lookup_auth_state
+    current = _get_current_password_changed_at(business_id)
+    if current and current != payload.get("pwd_ts"):
+        return False
+    state = _lookup_auth_state(business_id)
+    return not (state and state[1] is False)
+
+
 @router.websocket("/ws/chat/{business_id}")
 async def websocket_chat(websocket: WebSocket, business_id: int):
     # Browsers always send Origin on a WebSocket handshake: refuse other sites (cross-site
@@ -1312,16 +1338,9 @@ async def websocket_chat(websocket: WebSocket, business_id: int):
             return
         # Phase 4: same session checks as get_current_user: a token issued before a password
         # change, or for a suspended business, must not open a live socket.
-        if payload.get("role") == "business" and not payload.get("impersonated_by"):
-            from core.auth import _get_current_password_changed_at, _lookup_auth_state
-            _cur = _get_current_password_changed_at(business_id)
-            if _cur and _cur != payload.get("pwd_ts"):
-                await websocket.close(code=4001)
-                return
-            _state = _lookup_auth_state(business_id)
-            if _state and _state[1] is False:
-                await websocket.close(code=4001)
-                return
+        if not _ws_session_current(payload, business_id):
+            await websocket.close(code=4001)
+            return
     except Exception:
         await websocket.close(code=4001)
         return
@@ -1329,6 +1348,10 @@ async def websocket_chat(websocket: WebSocket, business_id: int):
     await manager.connect(websocket, business_id, accepted=True) if accepted else await manager.connect(websocket, business_id)
     try:
         while True:
+            # Closed from our side (signed out everywhere): a message already on its way must not
+            # leave this loop waiting on a closed connection.
+            if getattr(websocket, "application_state", None) == WebSocketState.DISCONNECTED:
+                break
             raw = await websocket.receive_text()
             if len(raw) > _WS_MAX_MESSAGE:               # the socket only carries pings
                 await websocket.close(code=1009)
@@ -1338,7 +1361,8 @@ async def websocket_chat(websocket: WebSocket, business_id: int):
                 msg = json.loads(raw) if raw else {}
                 if msg.get("type") == "ping":
                     from core.auth import is_token_revoked as _rv
-                    if _rv(payload.get("jti")):          # logged out while the socket was open
+                    # logged out, signed out everywhere or suspended while the socket was open
+                    if _rv(payload.get("jti")) or not _ws_session_current(payload, business_id):
                         await websocket.close(code=4001)
                         return
                     await websocket.send_text(json.dumps({"type": "pong"}))

@@ -1371,7 +1371,11 @@ def broadcast(body: BroadcastRequest, request: Request, user=Depends(require_bus
     _no_consent = [p for p in all_selected if str(p).strip() in _plan["no_consent"] or str(p).strip() in _plan["opted_out"]]
     phones = [p for p in all_selected if str(p).strip() in _plan["allowed"] and str(p).strip() not in _plan["closed"]]
     sent, failed, failed_phones, sent_template, _skipped_window = 0, 0, [], 0, []
+    _stopped: list = []       # not sent because campaigns were restricted while this was running
     for phone in _closed:
+        if feature_blocked(bid, "campaigns"):
+            _stopped.append(phone)
+            continue
         tr = template_for_closed_window(business, bid, phone, "campaign", {"business_name": business.get("name", "")},
                                         _ref, sent_in_run=sent_template)
         if tr.get("ok"):
@@ -1382,13 +1386,16 @@ def broadcast(body: BroadcastRequest, request: Request, user=Depends(require_bus
         else:
             failed += 1
             failed_phones.append(phone)
-    if (_skipped_window or _no_consent) and not phones and not sent and not failed:
+    if (_skipped_window or _no_consent) and not phones and not sent and not failed and not _stopped:
         return {"sent": 0, "failed": 0, "total": len(all_selected), "skipped_window": len(_skipped_window),
                 "skipped_window_numbers": list(_skipped_window), "skipped_no_consent": len(_no_consent),
                 "skipped_no_consent_numbers": list(_no_consent),
                 "window_note": _WA_NOTE if _skipped_window else "", "consent_note": CONSENT_NOTE if _no_consent else "",
                 "failed_numbers": []}
     for phone in phones:
+        if feature_blocked(bid, "campaigns"):
+            _stopped.append(phone)
+            continue
         try:
             result = send_whatsapp(phone_number_id, token, phone, body.message)
             if "error" in result: raise RuntimeError(result["error"])
@@ -1399,6 +1406,11 @@ def broadcast(body: BroadcastRequest, request: Request, user=Depends(require_bus
             failed_phones.append(phone)
 
     out = {"sent": sent, "failed": failed, "total": len(all_selected), "failed_numbers": failed_phones}
+    if _stopped:
+        from services.campaign_service import RESTRICTED_NOTE
+        out["stopped_restricted"] = len(_stopped)
+        out["stopped_restricted_numbers"] = _stopped
+        out["restriction_note"] = RESTRICTED_NOTE
     if _skipped_window:
         out["skipped_window"] = len(_skipped_window)
         out["skipped_window_numbers"] = list(_skipped_window)
@@ -1720,6 +1732,11 @@ async def voice_transcribe(body: VoiceTranscribeRequest, request: Request, user=
     _upload_rate_limit(request, bid)
     customer = crud.get_customer_by_id(body.customer_id, bid)
     if not customer: raise HTTPException(404, "Customer not found")
+
+    from services.restrictions import feature_blocked
+    if feature_blocked(bid, "ai_replies"):       # before the paid transcription call
+        return {"ok": False, "transcript": None,
+                "reply": "AI replies are temporarily restricted for this account. Please contact support."}
 
     openai_key = os.getenv("OPENAI_API_KEY", "").strip()
     transcript = None

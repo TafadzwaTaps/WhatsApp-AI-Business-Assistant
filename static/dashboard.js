@@ -2712,7 +2712,7 @@ This will send a WhatsApp message to each selected recipient.`)) return;
     // show "Sent 0" as a success when nobody could be reached.
     const skippedWin = data.skipped_window || 0;
     const allSkipped = (data.sent || 0) === 0 && (skippedWin + consentSkipCount(data)) > 0;
-    const ok = data.failed === 0 && !allSkipped;
+    const ok = data.failed === 0 && !allSkipped && !data.stopped_restricted;
 
     // UI/UX audit — Phase 9 recommendation ("Broadcast -> reached
     // customers"): the successfully-reached phones were known client-side
@@ -2721,12 +2721,14 @@ This will send a WhatsApp message to each selected recipient.`)) return;
     // filterCrmByPhoneSet(), reusing the existing CRM table/filter-chip UI
     // rather than building a second customer list.
     const failedSet  = new Set((data.failed_numbers || []));
-    const skippedSet = new Set([...(data.skipped_window_numbers || []), ...(data.skipped_no_consent_numbers || [])]);
+    const skippedSet = new Set([...(data.skipped_window_numbers || []), ...(data.skipped_no_consent_numbers || []),
+      ...(data.stopped_restricted_numbers || [])]);
     const reachedPhones = phones.filter(p => !failedSet.has(p) && !skippedSet.has(p));
     const windowNote = skippedWin
       ? `<div style="font-size:11px;margin-top:6px;">⏳ ${skippedWin} customer${skippedWin !== 1 ? 's were' : ' was'} skipped: ${escHtml(data.window_note || 'outside WhatsApp\'s 24-hour window; an approved message template is required.')}</div>`
       : '';
-    const consentNote = consentSkipNote(data);
+    const consentNote = consentSkipNote(data) +
+      (data.stopped_restricted ? `<div style="font-size:11px;margin-top:6px;">${escHtml(data.restriction_note)}</div>` : '');
     const viewReachedBtn = reachedPhones.length
       ? `<div style="margin-top:8px;"><button class="btn btn-ghost" style="font-size:11px;padding:5px 12px;" onclick="filterCrmByPhoneSet(${escHtml(JSON.stringify(reachedPhones))}, 'Reached by last broadcast')">👥 View these ${reachedPhones.length} customer${reachedPhones.length!==1?'s':''}</button></div>`
       : '';
@@ -2758,7 +2760,7 @@ This will send a WhatsApp message to each selected recipient.`)) return;
       if (statLast) statLast.textContent = 'Just now';
       lastBroadcastAt = new Date();
     } else {
-      toast(`Sent ${data.sent}, failed ${data.failed}`, !ok);
+      toast(data.stopped_restricted ? data.restriction_note : `Sent ${data.sent}, failed ${data.failed}`, !ok);
     }
 
   } catch (e) {
@@ -6613,21 +6615,25 @@ async function sendBroadcastSimple() {
         body: JSON.stringify({ audience, message: msg, dry_run: false }),
       });
     }
+    if (r && r.ok === false) throw new Error(r.error || 'Nothing was sent.');
 
     if (result) {
       result.style.display = 'block';
       const skippedWin = r.skipped_window || 0;
       const allSkipped = (r.sent || 0) === 0 && (skippedWin + consentSkipCount(r)) > 0;
-      const ok = (r.failed || 0) === 0 && !allSkipped;
+      const ok = (r.failed || 0) === 0 && !allSkipped && !r.stopped_restricted;
       const winNote = skippedWin
         ? `<div style="font-size:11px;margin-top:6px;">⏳ ${skippedWin} customer${skippedWin !== 1 ? 's were' : ' was'} skipped: ${escHtml(r.window_note || 'outside WhatsApp\'s 24-hour window; an approved message template is required.')}</div>`
         : '';
       result.className = 'broadcast-result ' + (ok ? 'success' : 'error');
       result.innerHTML = (ok
         ? `✅ Sent to <strong>${r.sent}</strong> customer${r.sent !== 1 ? 's' : ''}!`
-        : `Sent: <strong>${r.sent}</strong> &nbsp; Failed: <strong>${r.failed}</strong>`) + winNote + consentSkipNote(r);
+        : `Sent: <strong>${r.sent}</strong> &nbsp; Failed: <strong>${r.failed}</strong>`) + winNote + consentSkipNote(r) +
+        (r.stopped_restricted ? `<div style="font-size:11px;margin-top:6px;">${escHtml(r.restriction_note)}</div>` : '');
     }
-    if ((r.sent || 0) === 0 && (r.skipped_window || 0) > 0) {
+    if (r.stopped_restricted) {
+      toast(r.restriction_note, true);
+    } else if ((r.sent || 0) === 0 && (r.skipped_window || 0) > 0) {
       toast(`No messages sent: ${r.skipped_window} customer${r.skipped_window !== 1 ? 's are' : ' is'} outside WhatsApp's 24-hour window.`, true);
     } else if ((r.sent || 0) === 0 && consentSkipCount(r) > 0) {
       toast(`No messages sent: ${consentSkipCount(r)} customer${consentSkipCount(r) !== 1 ? 's have' : ' has'} not agreed to receive promotional messages.`, true);

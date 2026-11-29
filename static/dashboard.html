@@ -511,6 +511,7 @@
 <label style="display:flex;flex-direction:column;gap:4px;font-family:var(--mono);font-size:11px;color:var(--text-dim);">Reason<input id="sc-c-ip-reason" type="text" maxlength="1000" required/></label>
 <label style="display:flex;flex-direction:column;gap:4px;font-family:var(--mono);font-size:11px;color:var(--text-dim);">Incident ID (optional)<input id="sc-c-ip-incident" type="number" min="1"/></label>
 <button type="submit" class="btn btn-purple">Block address</button>
+<p style="font-size:11px;color:var(--text-dim);margin:0;">A blocked address can still load this page, and only the Super Admin can sign in from it.</p>
 </form>
 <form id="sc-feature-form" style="display:flex;flex-direction:column;gap:8px;border:1px solid var(--border);border-radius:10px;padding:14px;">
 <h3 style="font-size:12px;text-transform:uppercase;">Restrict a business feature</h3>
@@ -520,6 +521,7 @@
 <label style="display:flex;flex-direction:column;gap:4px;font-family:var(--mono);font-size:11px;color:var(--text-dim);">Reason<input id="sc-c-f-reason" type="text" maxlength="1000" required/></label>
 <label style="display:flex;flex-direction:column;gap:4px;font-family:var(--mono);font-size:11px;color:var(--text-dim);">Incident ID (optional)<input id="sc-c-f-incident" type="number" min="1"/></label>
 <button type="submit" class="btn btn-purple">Restrict feature</button>
+<p style="font-size:11px;color:var(--text-dim);margin:0;">Campaigns: stops sending, including a send in progress. Manual replies, order and booking messages and payment reminders still go out. A scheduled campaign waits and is sent after the restriction ends, so cancel it first if it should not go.</p>
 </form>
 <form id="sc-signout-form" style="display:flex;flex-direction:column;gap:8px;border:1px solid var(--border);border-radius:10px;padding:14px;">
 <h3 style="font-size:12px;text-transform:uppercase;">Sign a business out everywhere</h3>

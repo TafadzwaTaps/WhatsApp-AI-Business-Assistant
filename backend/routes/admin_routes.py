@@ -696,6 +696,8 @@ def platform_suspend_business(business_id: int, request: Request, reason: str = 
     class _D:
         def dict(self, **_): return {"is_active": False}
     crud.update_business(business_id, _D())
+    from services.containment import close_live_sessions
+    close_live_sessions(business_id)
     log_admin_action(
         actor_username=user.get("username"), action="business.suspend",
         target_type="business", target_id=business_id, business_id=business_id,
