@@ -45,7 +45,9 @@ def _call(fn, *args, **kwargs):
 @router.get("/admin/saas/security/restrictions")
 def restriction_list(request: Request, include_ended: bool = False, page: int = Query(1, ge=1, le=1000),
                      page_size: int = Query(25, ge=1, le=100), user=Depends(require_superadmin)):
-    extra = {"your_address": get_client_ip(request), "ip_blocking_enabled": restrictions.ip_blocking_enabled(),
+    own = get_client_ip(request)
+    extra = {"your_address": own, "address_warning": containment.address_warning(own),
+             "ip_blocking_enabled": restrictions.ip_blocking_enabled(),
              "features": restrictions.FEATURES, "page": page}
     try:
         rows, has_more = containment.list_restrictions(include_ended, page, page_size)

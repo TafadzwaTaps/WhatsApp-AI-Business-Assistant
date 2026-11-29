@@ -311,7 +311,6 @@ def _dummy_verify(password: str) -> None:
 
 @router.post("/auth/login")
 def login(data: LoginRequest, request: Request, response: Response = None):
-    _rate_check("login", request)
     # Bug fix: this endpoint previously computed its own inline IP extraction
     # ("x-forwarded-for"...split(",")[0]) instead of using the shared,
     # already-fixed get_client_ip() — meaning the proxy-spoofing fix from
@@ -334,6 +333,11 @@ def login(data: LoginRequest, request: Request, response: Response = None):
     # name, so checking the raw (padded / differently cased) value let an attacker dodge the
     # per-account lockout by sending " victim" or "VICTIM".
     username = data.username.strip().lower()
+    # A blocked address reaches this route only so that the Super Admin cannot be locked out.
+    from services.restrictions import REFUSAL as BLOCKED_REFUSAL, guard_blocked_sign_in
+    from_blocked = guard_blocked_sign_in(request, ip, username == SUPER_ADMIN_USERNAME.lower())
+    # After the guard, so that names it refuses do not use up this address's sign-in allowance.
+    _rate_check("login", request)
     if is_login_locked(ip, username):
         log.warning("login_locked  ip_account=%s  username=%s", ip, username)
         raise HTTPException(429, "Too many failed login attempts. Please try again in 5 minutes.")
@@ -352,6 +356,10 @@ def login(data: LoginRequest, request: Request, response: Response = None):
                                 rule="superadmin", severity="medium")
             record_failed_login(ip, username)
             record_failed_login_ip(ip)
+            if from_blocked:
+                # No account lockout from a blocked address, and the same answer any other name
+                # gets, so the Super Admin name cannot be discovered from there.
+                raise HTTPException(403, BLOCKED_REFUSAL)
             record_failed_login_account(username)
             raise HTTPException(401, "Invalid credentials")
         clear_failed_logins(ip, username)
@@ -558,6 +566,8 @@ def refresh_token_endpoint(data: RefreshRequest, request: Request, response: Res
         payload = decode_token(presented)
     except HTTPException:
         raise HTTPException(401, "Refresh token invalid or expired. Please log in again.")
+    from services.restrictions import guard_blocked_refresh
+    guard_blocked_refresh(request, get_client_ip(request), payload.get("role", "business"))
     if from_cookie:
         # Ambient credential: the same CSRF protection as any cookie-authenticated write.
         if payload.get("impersonated_by") or payload.get("role") == "superadmin" or cookie_auth.same_site_fetch_blocked(request) \

@@ -45,6 +45,7 @@ AUDIENCES
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from typing import Optional
 
@@ -68,6 +69,28 @@ def _on_cooldown(business_id: int, phone: str) -> bool:
 
 def _mark_sent(business_id: int, phone: str) -> None:
     _campaign_sent[(business_id, phone)] = time.time()
+
+
+# Campaigns run in worker threads, so two runs can overlap. A recipient is held by one run while it
+# is being sent to; a hold that was never released (a crash) lapses on its own.
+_CLAIM_SECONDS = 300
+_claims: dict[tuple, float] = {}
+_claim_lock = threading.Lock()
+
+
+def _claim_recipient(business_id: int, phone: str) -> bool:
+    """False if this customer is on cooldown or another run is sending to them right now."""
+    key = (business_id, phone)
+    with _claim_lock:
+        if _on_cooldown(business_id, phone) or time.time() - _claims.get(key, 0) < _CLAIM_SECONDS:
+            return False
+        _claims[key] = time.time()
+        return True
+
+
+def _release_recipient(business_id: int, phone: str) -> None:
+    with _claim_lock:
+        _claims.pop((business_id, phone), None)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -176,6 +199,10 @@ def personalise(message: str, memory: dict, business_name: str = "", currency_sy
 # CAMPAIGN RUNNER
 # ─────────────────────────────────────────────────────────────────────────────
 
+RESTRICTED_NOTE = ("Sending was stopped: campaigns are temporarily restricted for this account. "
+                   "Please contact support.")
+
+
 class CampaignService:
     """
     Executes targeted WhatsApp campaigns against a resolved audience.
@@ -220,8 +247,8 @@ class CampaignService:
         from services.restrictions import feature_blocked
 
         if not dry_run and feature_blocked(business_id, "campaigns"):
-            return {"ok": False, "error": "Campaign sending is temporarily restricted for this account. "
-                                          "Please contact support.",
+            return {"ok": False, "restricted": True,
+                    "error": "Campaign sending is temporarily restricted for this account. Please contact support.",
                     "audience": audience, "total": 0, "sent": 0, "skipped": 0, "failed": 0, "dry_run": False}
 
         business = crud.get_business_by_id(business_id)
@@ -298,7 +325,13 @@ class CampaignService:
         _ref = run_reference(message)
         skipped_window = skipped_no_consent = skipped_opted_out = skipped_cap = sent_template = 0
 
-        for recipient in recipients:
+        stopped_restricted = 0
+
+        for position, recipient in enumerate(recipients):
+            # Checked for every recipient: a restriction applied mid-send stops the rest.
+            if feature_blocked(business_id, "campaigns"):
+                stopped_restricted = len(recipients) - position
+                break
             phone = (recipient.get("phone") or "").strip()
             if not phone:
                 skipped += 1
@@ -311,7 +344,7 @@ class CampaignService:
                 skipped_no_consent += 1
                 continue
 
-            if _on_cooldown(business_id, phone):
+            if not _claim_recipient(business_id, phone):
                 log.debug("campaign: cooldown  phone=%s", phone)
                 skipped += 1
                 continue
@@ -339,6 +372,7 @@ class CampaignService:
                     if not first_error:
                         first_error = _friendly_send_error(RuntimeError(tr.get("error") or {}))
                         first_error_reason = tr.get("reason") or "meta"
+                _release_recipient(business_id, phone)
                 continue
 
             msg = personalise(message, recipient, biz_name, business.get("currency_symbol") or "$") if personalise_msg else message
@@ -356,9 +390,14 @@ class CampaignService:
                 if not first_error:
                     first_error = _friendly_send_error(exc)
                     first_error_reason = _error_reason(exc)
+            _release_recipient(business_id, phone)
 
+        if stopped_restricted:
+            log.warning("campaign stopped by a restriction  biz=%s  not_sent=%d", business_id, stopped_restricted)
         if not sent and not first_error:
-            if skipped_window:
+            if stopped_restricted:
+                first_error = RESTRICTED_NOTE
+            elif skipped_window:
                 first_error = WINDOW_NOTE
             elif skipped_no_consent or skipped_opted_out:
                 first_error = CONSENT_NOTE
@@ -380,6 +419,8 @@ class CampaignService:
             "skipped_no_consent": skipped_no_consent,
             "skipped_opted_out": skipped_opted_out,
             "skipped_cap": skipped_cap,
+            "stopped_restricted": stopped_restricted,
+            "restriction_note": RESTRICTED_NOTE if stopped_restricted else "",
             "sent_template": sent_template,
             "consent_note": CONSENT_NOTE if (skipped_no_consent or skipped_opted_out) else "",
             "failed_numbers": failed_numbers,
@@ -406,6 +447,7 @@ FAILURE_DETAILS = {
     "no_eligible_recipients": "No recipient was eligible to receive this message right now.",
     "send_cap": "The per-run template limit was reached before anyone could be sent a message.",
     "partial": "Some recipients were sent the message; others were skipped or failed.",
+    "restricted": "Campaign sending was restricted for this account, so not everyone was sent this campaign.",
 }
 _REASON_TO_CODE = {"window": "window_closed", "rate_limit": "rate_limited", "template": "template_error",
                    "recipient": "recipient_invalid", "opt_out": "opted_out", "meta": "meta_error",
@@ -428,6 +470,9 @@ def outcome_from_result(result: dict | None, *, error: bool = False) -> dict:
     """Turn CampaignService.run's result (or a crash) into the structured fields stored on a scheduled campaign:
     outcome (delivered | partial | failed), failure_code, failure_detail and the counts. A campaign is only
     'delivered' when somebody was reached AND nobody eligible was left out; zero reached is always 'failed'."""
+    if not error and isinstance(result, dict) and result.get("restricted"):
+        return {"outcome": "failed", "failure_code": "restricted", "failure_detail": FAILURE_DETAILS["restricted"],
+                "sent_count": 0, "failed_count": 0, "skipped_count": 0, "total_recipients": 0}
     if error or not isinstance(result, dict) or result.get("ok") is False:
         return {"outcome": "failed", "failure_code": "internal_error", "failure_detail": FAILURE_DETAILS["internal_error"],
                 "sent_count": 0, "failed_count": 0, "skipped_count": 0, "total_recipients": 0}
@@ -438,8 +483,12 @@ def outcome_from_result(result: dict | None, *, error: bool = False) -> dict:
             return 0
     sent, failed, total = n("sent"), n("failed"), n("total")
     window, no_consent, opted_out, cap = n("skipped_window"), n("skipped_no_consent"), n("skipped_opted_out"), n("skipped_cap")
-    skipped = n("skipped") + window + no_consent + opted_out + cap
+    stopped = n("stopped_restricted")
+    skipped = n("skipped") + window + no_consent + opted_out + cap + stopped
     counts = {"sent_count": sent, "failed_count": failed, "skipped_count": skipped, "total_recipients": total}
+    if stopped:
+        return {"outcome": "partial" if sent else "failed", "failure_code": "restricted",
+                "failure_detail": FAILURE_DETAILS["restricted"], **counts}
     if sent > 0:
         if failed or window or no_consent or opted_out or cap:
             dominant = max(((failed, _REASON_TO_CODE.get(str(result.get("first_error_reason") or "meta"), "meta_error")),

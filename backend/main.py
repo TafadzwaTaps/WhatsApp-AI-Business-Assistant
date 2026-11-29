@@ -10,6 +10,7 @@ This file:
 All route logic lives in routes/. See routes/ for details.
 """
 
+import asyncio
 import os
 from core.wa_version import graph_url
 import json
@@ -521,8 +522,11 @@ def directory_page(): return _html("marketplace.html")
 
 # ── WebSocket connection manager ──────────────────────────────────────────────
 class ConnectionManager:
+    CLOSE_WAIT_SECONDS = 2
+
     def __init__(self):
         self._conns: dict[int, list[WebSocket]] = {}
+        self._closing: set = set()
 
     async def connect(self, ws: WebSocket, business_id: int, accepted: bool = False):
         if not accepted:
@@ -536,6 +540,27 @@ class ConnectionManager:
         lst = self._conns.get(business_id, [])
         if ws in lst:
             lst.remove(ws)
+
+    async def close_business(self, business_id: int, code: int = 4001):
+        """End every live connection of one business (its sessions were revoked)."""
+        sockets = list(self._conns.get(business_id, []))
+        for ws in sockets:
+            self.disconnect(ws, business_id)          # all first: nothing more is broadcast to any
+
+        async def end(ws):
+            try:
+                await ws.close(code=code)
+            except Exception as exc:
+                log.debug("ws close failed: %s", type(exc).__name__)
+
+        if not sockets:
+            return
+        # Together, and waiting only briefly: a client that never answers must not hold up the rest.
+        _, slow = await asyncio.wait([asyncio.ensure_future(end(ws)) for ws in sockets],
+                                     timeout=self.CLOSE_WAIT_SECONDS)
+        for task in slow:                             # keep a reference until each one finishes
+            self._closing.add(task)
+            task.add_done_callback(self._closing.discard)
 
     async def broadcast(self, business_id: int, payload: dict):
         dead = []
@@ -892,6 +917,11 @@ try:
     app.include_router(security_containment_router)
 except Exception as _sct_err:
     log.warning("security_containment routes not loaded (non-fatal): %s", _sct_err)
+try:
+    from services.restrictions import attach_restriction_loader
+    attach_restriction_loader(app)
+except Exception as _srl_err:
+    log.warning("restrictions: start-up read not attached (non-fatal): %s", _srl_err)
 
 # ── Security event writer and retention (security audit Stage 4a) ──────────
 try:
