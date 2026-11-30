@@ -209,16 +209,22 @@ def complete_password_reset(raw_token: str, new_password: str) -> dict:
             {"owner_password": _hash_pw(new_password), "password_changed_at": _now_iso}
         ).eq("id", bid).execute()
 
-        # Mark this token as used
-        if token_id:
+        try:
+            # Mark this token as used
+            if token_id:
+                supabase.table("password_reset_tokens").update(
+                    {"used_at": now}
+                ).eq("id", token_id).execute()
+
+            # Invalidate any remaining unused tokens for this user
             supabase.table("password_reset_tokens").update(
                 {"used_at": now}
-            ).eq("id", token_id).execute()
-
-        # Invalidate any remaining unused tokens for this user
-        supabase.table("password_reset_tokens").update(
-            {"used_at": now}
-        ).eq("business_id", bid).is_("used_at", "null").execute()
+            ).eq("business_id", bid).is_("used_at", "null").execute()
+        finally:
+            # An open live inbox belongs to the old sign-in. After the token updates, so closing
+            # does not lengthen the time the link can be used twice.
+            from services.containment import close_live_sessions
+            close_live_sessions(bid)
 
         log.info("password_reset: password updated successfully biz=%s", bid)
         return {"ok": True}

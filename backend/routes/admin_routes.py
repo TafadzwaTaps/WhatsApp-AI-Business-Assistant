@@ -252,6 +252,9 @@ def admin_update_business(business_id: int, data: dict, request: Request, _=Depe
         def dict(self, **_): return data
     b = crud.update_business(business_id, _D())
     if not b: raise HTTPException(404, "Business not found")
+    if "password_changed_at" in data or ("is_active" in data and data["is_active"] is not True):
+        from services.containment import close_live_sessions
+        close_live_sessions(business_id)
     log_admin_action(
         actor_username=_.get("username"), action="business.update",
         target_type="business", target_id=business_id, business_id=business_id,
@@ -266,6 +269,8 @@ def admin_update_business(business_id: int, data: dict, request: Request, _=Depe
 def admin_delete_business(business_id: int, request: Request, _=Depends(require_superadmin)):
     b = crud.delete_business(business_id)
     if not b: raise HTTPException(404, "Business not found")
+    from services.containment import close_live_sessions
+    close_live_sessions(business_id)
     log_admin_action(
         actor_username=_.get("username"), action="business.delete",
         target_type="business", target_id=business_id, business_id=business_id,
@@ -679,6 +684,9 @@ def platform_update_business(business_id: int, data: BusinessStatusUpdate, reque
     class _D:
         def dict(self, **_): return updates
     crud.update_business(business_id, _D())
+    if data.is_active is False:
+        from services.containment import close_live_sessions
+        close_live_sessions(business_id)
     log_admin_action(
         actor_username=user.get("username"), action="business.update",
         target_type="business", target_id=business_id, business_id=business_id,

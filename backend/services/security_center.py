@@ -32,6 +32,8 @@ _CATALOG = {
                                "The file was not stored.", "Review the business if it repeats."),
     "account_deletion_requested": ("Account deletion requested", "An owner asked for their account to be deleted.",
                                    "The request was recorded.", "No action unless the owner disputes it."),
+    "username_changed": ("Username changed", "An owner changed the name they sign in with.",
+                         "The change was made and their sessions ended.", "No action unless the owner disputes it."),
     "login_failed": ("Failed sign-in", "A wrong password or an unknown account name.", "The sign-in was refused.",
                      "Single failures are normal; look for bursts."),
     "superadmin_login": ("Super Admin sign-in", "The Super Admin signed in.", "The sign-in was allowed.",
