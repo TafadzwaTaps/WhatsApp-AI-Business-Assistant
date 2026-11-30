@@ -4181,22 +4181,33 @@ async function saveUsername() {
   if (!newUser) { _upSetStatus(status, 'Enter a new username', 'err'); return; }
   if (!_upUsernameAvailable) { _upSetStatus(status, 'Username not available', 'err'); return; }
   if (!curPass) { _upSetStatus(status, 'Enter your current password to confirm', 'err'); return; }
+  if (_pwSigningOut) return;
 
   btn.disabled = true;
   _upSetStatus(status, 'Saving…', 'saving');
+  let succeeded = false;
   try {
-    const res = await apiFetch('/me', { method: 'PATCH', body: JSON.stringify({ owner_username: newUser, current_password: curPass }) });
-    if (!res || res.error) throw new Error(res?.detail || res?.error || 'Update failed');
+    // PATCH /me ignores owner_username: only this endpoint changes it.
+    const res = await apiFetch('/auth/change-username', {
+      method: 'POST',
+      body:   JSON.stringify({ current_password: curPass, new_username: newUser })
+    });
+    if (!res) throw new Error('Session expired — please sign in again.');
+    succeeded = true;
+    _pwSigningOut = true;   // stop pollers; tokens are now invalid
     _upData = null;
-    _upSetStatus(status, '✓ Username updated', 'ok');
-    toast('Username updated to @' + newUser);
     document.getElementById('up-new-username').value = '';
     document.getElementById('up-username-current-pass').value = '';
-    setTimeout(() => _upSetStatus(status, '', ''), 3000);
+    const okMsg = 'Username updated — signing you out so you can log in as @' + res.username + '…';
+    _upSetStatus(status, '✓ ' + okMsg, 'ok');
+    toast('✅ ' + okMsg);
+    setTimeout(logout, 2500);
   } catch(e) {
-    _upSetStatus(status, '✗ ' + (e.message || 'Update failed'), 'err');
+    let m = e.message || 'Update failed';
+    if (/too many requests|rate limit/i.test(m)) m = 'Too many attempts — please wait a minute and try again.';
+    _upSetStatus(status, '✗ ' + m, 'err');
   } finally {
-    btn.disabled = false;
+    if (!succeeded) btn.disabled = false;
   }
 }
 
@@ -4240,26 +4251,38 @@ async function upChangePassword() {
   const btn    = document.getElementById('up-pw-btn');
   const status = document.getElementById('up-pw-status');
 
-  if (!cur)             { _upSetStatus(status, 'Enter your current password', 'err'); return; }
-  if (!nw || nw.length < 8) { _upSetStatus(status, 'New password must be at least 8 characters', 'err'); return; }
-  if (nw !== conf)      { _upSetStatus(status, 'Passwords do not match', 'err'); return; }
+  if (_pwSigningOut) return;
+
+  const invalid = validateNewPasswordInput(cur || '', nw || '', conf || '');
+  if (invalid) { _upSetStatus(status, invalid, 'err'); return; }
 
   btn.disabled = true;
   _upSetStatus(status, 'Saving…', 'saving');
+  let succeeded = false;
   try {
-    const res = await apiFetch('/me', { method: 'PATCH', body: JSON.stringify({ current_password: cur, owner_password: nw }) });
-    if (!res || res.error) throw new Error(res?.detail || res?.error || 'Update failed');
+    // Only this endpoint changes a password: PATCH /me ignores password fields.
+    const res = await apiFetch('/auth/change-password', {
+      method: 'POST',
+      body:   JSON.stringify({ current_password: cur, new_password: nw })
+    });
+    if (!res) throw new Error('Session expired — please sign in again.');
+    succeeded = true;
+    _pwSigningOut = true;   // stop pollers; tokens are now invalid
     _upData = null;
-    _upSetStatus(status, '✓ Password updated successfully', 'ok');
-    toast('Password updated');
     ['up-pass-current','up-pass-new','up-pass-confirm'].forEach(id => {
       const el = document.getElementById(id); if (el) el.value = '';
     });
-    setTimeout(() => _upSetStatus(status, '', ''), 4000);
+    upCheckPwStrength('');
+    const okMsg = 'Password updated — signing you out so you can log in with your new password…';
+    _upSetStatus(status, '✓ ' + okMsg, 'ok');
+    toast('✅ ' + okMsg);
+    setTimeout(logout, 1800);
   } catch(e) {
-    _upSetStatus(status, '✗ ' + (e.message || 'Update failed'), 'err');
+    let m = e.message || 'Update failed';
+    if (/too many requests|rate limit/i.test(m)) m = 'Too many attempts — please wait a minute and try again.';
+    _upSetStatus(status, '✗ ' + m, 'err');
   } finally {
-    btn.disabled = false;
+    if (!succeeded) btn.disabled = false;
   }
 }
 

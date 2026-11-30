@@ -661,30 +661,20 @@ def update_user_profile(data: UserProfileUpdate, user=Depends(require_business))
 
 @router.post("/me/check-username")
 def check_username_availability(body: dict, user=Depends(require_business)):
-    """Check if a username is available before attempting a change."""
-    username = (body.get("username") or "").strip().lower()
+    """Check if a username is available before attempting a change (POST /auth/change-username)."""
+    from services import usernames
+    username = usernames.normalise(body.get("username") or "")
     if not username:
         raise HTTPException(400, "Username required")
-    if len(username) < 3:
-        return {"available": False, "reason": "At least 3 characters required"}
-    import re
-    if not re.match(r"^[a-z0-9_]+$", username):
-        return {"available": False, "reason": "Only letters, numbers and underscores allowed"}
+    problem = usernames.format_problem(username)
+    if problem:
+        return {"available": False, "reason": problem}
 
     try:
-        from core.db import supabase
-        res = (
-            supabase.table("businesses")
-            .select("id")
-            .eq("owner_username", username)
-            .neq("id", user["business_id"])
-            .limit(1)
-            .execute()
-        )
-        taken = bool(res.data)
+        taken = usernames.is_taken(username, user["business_id"])
         return {
             "available": not taken,
-            "reason": "Username already in use" if taken else "",
+            "reason": usernames.TAKEN if taken else "",
         }
     except Exception as exc:
         log.error("check-username error: %s", exc)
@@ -878,6 +868,9 @@ async def delete_account(payload: DeleteAccountRequest, request: Request, user=D
             "safely back up your data first. Nothing has changed — please "
             "try again, or contact support if this keeps happening.",
         )
+
+    from services.containment import close_live_sessions_async
+    await close_live_sessions_async(bid)
 
     try:
         import crud.security_events as _sec_events

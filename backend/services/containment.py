@@ -165,6 +165,18 @@ def close_live_sessions(business_id: int) -> bool:
         return False
 
 
+async def close_live_sessions_async(business_id: int) -> bool:
+    """close_live_sessions for an `async def` route, which already runs on the event loop."""
+    _forget_sign_in_state(business_id)
+    try:
+        from routes import webhook_routes
+        await webhook_routes.manager.close_business(business_id)
+        return True
+    except Exception as exc:
+        log.warning("containment: live connections not closed (%s)", type(exc).__name__)
+        return False
+
+
 def sign_out_business(admin: str, business_id: int, reason: str, incident_id: Optional[int],
                       admin_ip: Optional[str]) -> dict:
     """End every signed-in session of a business. The password is not changed: moving

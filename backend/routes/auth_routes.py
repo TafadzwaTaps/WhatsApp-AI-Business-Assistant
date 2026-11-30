@@ -1,8 +1,11 @@
 """
 routes/auth_routes.py — Authentication endpoints.
 
-Routes: POST /auth/signup, POST /auth/login, POST /auth/refresh, POST /auth/change-password
+Routes: POST /auth/signup, POST /auth/login, POST /auth/refresh, POST /auth/change-password,
+POST /auth/change-username
 """
+
+import threading
 
 from fastapi import APIRouter, Request, Response, HTTPException, Depends
 from fastapi.responses import HTMLResponse
@@ -30,9 +33,14 @@ from services.security import (
     rate_limit as _rate_limit,
 )
 from services.security_events import emit as emit_security_event
+from services import usernames
 from routes._deps import log
 
 router = APIRouter()
+
+# Held from a "is this username free?" check to the write (sign-up and username change), so two
+# requests handled by this process cannot both take one name (single worker, see SCALING_NOTES.md).
+_USERNAME_LOCK = threading.Lock()
 
 
 def _like_literal(value: str) -> str:
@@ -211,7 +219,14 @@ def signup(data: SignupRequest, request: Request, response: Response = None):
     check_signup_success_limit(request)
 
     try:
-        biz = crud.create_business(_Payload())
+        # Checked again under the same lock as a username change, so neither can take a name
+        # between the other's check and write.
+        with _USERNAME_LOCK:
+            if crud.get_business_by_username(data.username):
+                raise HTTPException(400, "Username already taken. Please choose a different username.")
+            biz = crud.create_business(_Payload())
+    except HTTPException:
+        raise
     except Exception as _dbe:
         _dbs = str(_dbe).lower()
         if "23505" in _dbs or "unique" in _dbs:
@@ -510,8 +525,74 @@ def change_password(data: ChangePasswordRequest, request: Request, user: dict = 
         _ca._active_cache.pop(business_id, None)
     except Exception as _swallowed_exc:
         from core.safelog import swallow as _swallow; _swallow(__name__, _swallowed_exc)
+    from services.containment import close_live_sessions
+    close_live_sessions(business_id)       # an open live inbox belongs to the old sign-in
     log.info("change_password: updated biz=%s", business_id)
     return {"ok": True, "message": "Password updated"}
+
+
+class ChangeUsernameRequest(BaseModel):
+    current_password: str = Field(..., max_length=128)
+    new_username:     str = Field(..., max_length=100)
+
+
+@router.post("/auth/change-username")
+def change_username(data: ChangeUsernameRequest, request: Request, user: dict = Depends(get_current_user)):
+    """Change the name the authenticated business owner signs in with.
+
+    Scoped to the business_id in the verified JWT. Every signed-in session carries the old name,
+    so password_changed_at moves in the same update and all of them end, as for a new password.
+    """
+    business_id = user.get("business_id")
+    _rate_limit("change_username", request, 5, 60, key_suffix=str(business_id))
+
+    if user.get("role") != "business" or business_id is None or user.get("impersonated_by"):
+        raise HTTPException(403, "Username change is not available for this account")
+
+    biz = crud.get_business_by_id(business_id)
+    stored_hash = (biz or {}).get("owner_password") or ""
+    if (not biz or not data.current_password or not stored_hash
+            or not verify_password(data.current_password, stored_hash)):
+        raise HTTPException(400, "Current password is incorrect")
+
+    old = biz.get("owner_username") or ""
+    new = usernames.normalise(data.new_username)
+    problem = usernames.format_problem(new)
+    if problem:
+        raise HTTPException(400, problem)
+    # Compared with the stored text: sign-in lower-cases what is typed, so an owner whose name was
+    # stored with capitals must be able to change it to the lower-case form.
+    if new == old:
+        raise HTTPException(400, "New username must be different from current")
+
+    from datetime import datetime, timezone
+    from core.db import supabase
+    try:
+        with _USERNAME_LOCK:
+            if usernames.is_taken(new, business_id):
+                raise HTTPException(400, usernames.TAKEN)
+            saved = supabase.table("businesses").update({
+                "owner_username":      new,
+                "password_changed_at": datetime.now(timezone.utc).isoformat(),
+            }).eq("id", business_id).execute()
+    except HTTPException:
+        raise
+    except Exception as exc:
+        if str(getattr(exc, "code", "")) == "23505":       # the database's own uniqueness rule
+            raise HTTPException(400, usernames.TAKEN)
+        log.error("change_username: update failed biz=%s: %s", business_id, type(exc).__name__)
+        raise HTTPException(500, "Could not update username. Please try again.")
+    if not saved.data:
+        raise HTTPException(500, "Could not update username. Please try again.")
+
+    from services.containment import close_live_sessions
+    close_live_sessions(business_id)       # also forgets what is cached about the old sign-in
+    # The old name is in the rule too: repeats are merged without looking at metadata, which would
+    # drop names from a quick series of changes.
+    emit_security_event("username_changed", request=request, username=new, business_id=business_id,
+                        rule=f"from:{old}", metadata={"previous_username": old})
+    log.info("change_username: updated biz=%s", business_id)
+    return {"ok": True, "message": "Username updated", "username": new}
 
 
 # Phase 4: refresh-token REUSE TRIPWIRE (best effort, not full family rotation: tokens carry no
@@ -593,6 +674,12 @@ def refresh_token_endpoint(data: RefreshRequest, request: Request, response: Res
         biz = crud.get_business_by_username(sub)
         if not biz or not biz.get("is_active", True):
             raise HTTPException(401, "Account not found or suspended.")
+        # A username can be freed (renamed or deleted) and taken by another business. The token
+        # belongs to the business it was issued for, never to whoever holds the name now.
+        if payload.get("business_id") != biz["id"]:
+            log.warning("refresh_token rejected: name now belongs to another business  business_id=%s",
+                        payload.get("business_id"))
+            raise HTTPException(401, "Session ended. Please log in again.")
         business_id = biz["id"]
 
         # Reuses the biz row already fetched above — no extra DB query.

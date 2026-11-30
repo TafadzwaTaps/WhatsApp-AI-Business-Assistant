@@ -1279,6 +1279,33 @@ def _ws_session_current(payload: dict, business_id: int) -> bool:
     return not (state and state[1] is False)
 
 
+_WS_RECHECK_SECONDS = 60
+
+
+def _ws_still_allowed(payload: dict, business_id: int) -> bool:
+    """Not signed out, and the session is still current."""
+    from core.auth import is_token_revoked
+    return not is_token_revoked(payload.get("jti")) and _ws_session_current(payload, business_id)
+
+
+async def _ws_watch(websocket: WebSocket, business_id: int, payload: dict):
+    """Re-check an open connection on the server's own clock. The check on each ping depends on
+    the client sending pings; this one closes a silent client too, and picks up changes made by
+    another server process or directly in the database."""
+    while True:
+        await asyncio.sleep(_WS_RECHECK_SECONDS)
+        try:
+            if not await run_in_threadpool(_ws_still_allowed, payload, business_id):
+                break
+        except Exception as _swallowed_exc:
+            from core.safelog import swallow as _swallow; _swallow(__name__, _swallowed_exc)
+    manager.disconnect(websocket, business_id)          # first: nothing more is broadcast to it
+    try:
+        await websocket.close(code=4001)
+    except Exception as _swallowed_exc:
+        from core.safelog import swallow as _swallow; _swallow(__name__, _swallowed_exc)
+
+
 @router.websocket("/ws/chat/{business_id}")
 async def websocket_chat(websocket: WebSocket, business_id: int):
     # Browsers always send Origin on a WebSocket handshake: refuse other sites (cross-site
@@ -1346,6 +1373,7 @@ async def websocket_chat(websocket: WebSocket, business_id: int):
         return
 
     await manager.connect(websocket, business_id, accepted=True) if accepted else await manager.connect(websocket, business_id)
+    watcher = asyncio.ensure_future(_ws_watch(websocket, business_id, payload))
     try:
         while True:
             # Closed from our side (signed out everywhere): a message already on its way must not
@@ -1371,4 +1399,5 @@ async def websocket_chat(websocket: WebSocket, business_id: int):
     except WebSocketDisconnect:
         pass
     finally:
+        watcher.cancel()
         manager.disconnect(websocket, business_id)      # always free the slot

@@ -36,6 +36,7 @@ EVENT_RULES = {
     "signup_success_limit_exceeded": ("low",    "blocked"),
     "upload_blocked_content":        ("medium", "blocked"),
     "account_deletion_requested":    ("info",   "allowed"),
+    "username_changed":              ("info",   "allowed"),
     "login_failed":                  ("low",    "blocked"),
     "superadmin_login":              ("info",   "allowed"),
     "rate_limit_exceeded":           ("low",    "blocked"),
