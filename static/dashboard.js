@@ -2789,6 +2789,11 @@ async function loadSettings() {
     const b = await apiFetch('/me');
     if (!b) return;
     _setVal('set-biz-name',      b.name || '');
+    // Show the stored greeting and delivery fee, so saving the AI or Delivery
+    // form no longer overwrites them with an empty box.
+    _setVal('set-welcome-msg',   b.welcome_message || '');
+    _setVal('set-delivery-fee',  b.delivery_fee != null ? String(b.delivery_fee) : '');
+    window._settingsMeLoaded = true;
     // Category: if the stored value isn't in the select options, use "Other" + custom
     const _catSel = document.getElementById('set-category');
     const _catOpts = _catSel ? Array.from(_catSel.options).map(o => o.value) : [];
@@ -3651,9 +3656,13 @@ async function saveDeliverySettings() {
   const btn = document.querySelector('[onclick="saveDeliverySettings()"]');
   try {
     setLoading(btn, true);
+    // A blank fee (or one never loaded) is left out, so the stored fee is kept.
+    const _feeText = String(_getVal('set-delivery-fee') || '').trim();
+    const _fee = parseFloat(_feeText);
+    const _feeField = (window._settingsMeLoaded && _feeText !== '' && isFinite(_fee)) ? { delivery_fee: _fee } : {};
     await apiFetch('/me', { method: 'PATCH', body: JSON.stringify({
       delivery_enabled:  document.getElementById('set-delivery-enabled')?.checked,
-      delivery_fee:      parseFloat(_getVal('set-delivery-fee') || '0'),
+      ..._feeField,
       delivery_time:     _getVal('set-delivery-time'),
       prep_time:         _getVal('set-prep-time'),
       delivery_zones:    _getVal('set-delivery-zones'),
@@ -3676,9 +3685,11 @@ async function saveAISettings() {
   const btn = document.querySelector('[onclick="saveAISettings()"]');
   try {
     setLoading(btn, true);
+    // If the stored greeting never loaded, leave it out rather than erase it.
+    const _welcomeField = window._settingsMeLoaded ? { welcome_message: _getVal('set-welcome-msg') } : {};
     await apiFetch('/me', { method: 'PATCH', body: JSON.stringify({
       ai_tone:            _aiTone,
-      welcome_message:    _getVal('set-welcome-msg'),
+      ..._welcomeField,
       response_length:    _getVal('set-response-length'),
       recommendations:    document.getElementById('set-recommendations')?.checked,
       upsells:            document.getElementById('set-upsells')?.checked,
