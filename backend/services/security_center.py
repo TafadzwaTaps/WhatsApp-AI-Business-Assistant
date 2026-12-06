@@ -59,6 +59,8 @@ _CATALOG = {
                      "See the audit trail."),
     "ip_blocked_request": ("Blocked address refused", "An address under a temporary block made a request.",
                            "The request was refused.", "Lift the block if this is a legitimate user."),
+    "geo_blocked_request": ("Country block refused", "A visitor from a country where WaziBot is not offered made a request.",
+                            "The request was refused.", "None needed. Change GEO_BLOCK_COUNTRIES to alter the list."),
     "restricted_feature_blocked": ("Restricted feature refused", "A business used a feature that is restricted.",
                                    "The action was refused.", "Review whether the restriction is still needed."),
     "restriction_check_failed": ("Restrictions not enforced", "The list of restrictions could not be read.",

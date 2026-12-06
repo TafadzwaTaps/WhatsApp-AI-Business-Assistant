@@ -50,6 +50,7 @@ EVENT_RULES = {
     "admin_action":                  ("info",   "allowed"),
     "ip_blocked_request":            ("low",    "blocked"),
     "restricted_feature_blocked":    ("low",    "blocked"),
+    "geo_blocked_request":           ("info",   "blocked"),
     "restriction_check_failed":      ("high",   "allowed"),
 }
 EVENT_TYPES = tuple(EVENT_RULES)
