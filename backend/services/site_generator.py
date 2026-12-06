@@ -485,6 +485,12 @@ FONT_GOOGLE_FAMILIES = {
     "libre_baskerville":"Libre+Baskerville:wght@400;700",
 }
 
+# Fonts served from our own /static/fonts (no request to Google when a visitor opens a site).
+SELF_HOSTED_FONT_CSS = {
+    "syne":    "/static/fonts/syne-dm-mono.css",
+    "dm_sans": "/static/fonts/instrument-serif-dm-sans.css",
+}
+
 LAYOUT_PRESETS = {
     "standard": {"max_width": "1200px", "grid_min": "260px"},
     "wide":     {"max_width": "1440px", "grid_min": "300px"},
@@ -2048,6 +2054,10 @@ def generate_site_html(slug: str) -> str:
     palette    = THEME_PRESETS.get(settings["theme_style"], THEME_PRESETS["dark_modern"])
     font_stack = FONT_PRESETS.get(settings["font"], FONT_PRESETS.get("inter", "'Inter',sans-serif"))
     font_google= FONT_GOOGLE_FAMILIES.get(settings["font"], FONT_GOOGLE_FAMILIES.get("inter","Inter:wght@400;700"))
+    # Visitors' addresses must not go to Google: only fonts we host ourselves are linked;
+    # any other choice falls back to the font stack in the stylesheet.
+    _font_css  = SELF_HOSTED_FONT_CSS.get(settings["font"])
+    font_link  = f'<link href="{_font_css}" rel="stylesheet">' if _font_css else ""
     layout     = LAYOUT_PRESETS.get(settings["layout"],  LAYOUT_PRESETS["standard"])
 
     # Custom accent colour: user-picked hex overrides theme default.
@@ -2118,8 +2128,7 @@ def generate_site_html(slug: str) -> str:
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="wz-translation-status" content="{_tstatus["status"]}">
   {seo}
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family={font_google}&display=swap" rel="stylesheet">
+  {font_link}
   <style>{css}</style>
 </head>
 <body>

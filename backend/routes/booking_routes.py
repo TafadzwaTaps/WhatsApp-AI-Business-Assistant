@@ -374,7 +374,7 @@ def _render_booking_page_html(slug: str, biz: dict) -> str:
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <title>Book an Appointment — {name}</title>
-<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<link href="/static/fonts/syne-dm-mono.css" rel="stylesheet"/>
 <style>
 :root{{--bg:#0a0f0d;--surface:#111a15;--surface2:#172010;--border:#1f3025;
   --accent:{accent};--text:#e8f5e9;--text-dim:#6b8f71;

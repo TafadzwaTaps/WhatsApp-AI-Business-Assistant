@@ -143,6 +143,11 @@ _cors_origins = list(dict.fromkeys(_default_origins + _extra_origins))  # dedupe
 from services.restrictions import IPRestrictionMiddleware
 app.add_middleware(IPRestrictionMiddleware)
 
+# Countries where WaziBot is not offered (services/geoblock.py). Innermost of the two, so a block
+# still carries the CORS and security headers.
+from services.geoblock import GeoBlockMiddleware
+app.add_middleware(GeoBlockMiddleware)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins,
