@@ -6,6 +6,7 @@ POST /auth/change-username
 """
 
 import threading
+from typing import Any, Optional
 
 from fastapi import APIRouter, Request, Response, HTTPException, Depends
 from fastapi.responses import HTMLResponse
@@ -106,6 +107,10 @@ class SignupRequest(BaseModel):
     # data to store and protect), this is a simple, low-friction age/
     # authority attestation: must be explicitly true to sign up at all.
     age_confirmed:     bool = False
+    # ENG-REQ-002: optional first-touch campaign tags from the public pages. Typed loosely on
+    # purpose so a malformed value can never turn into a 422 and block sign-up; it is
+    # whitelisted and sanitised in services/attribution.py and anything else is dropped.
+    attribution:       Optional[Any] = None
 
     @validator("username")
     def username_valid(cls, v):
@@ -258,6 +263,14 @@ def signup(data: SignupRequest, request: Request, response: Response = None):
             record_referral(biz["id"], ref_code)
         except Exception as exc:
             log.warning("referral record failed: %s", exc)
+
+    # ENG-REQ-002: sign-up attribution. Fail-soft and skipped entirely when nothing valid was sent.
+    if data.attribution:
+        try:
+            from services.attribution import store_signup_attribution
+            store_signup_attribution(biz["id"], data.attribution)
+        except Exception as _ae:
+            log.warning("signup: attribution skipped (non-fatal): %s", type(_ae).__name__)
 
     # Phase 4 follow-up: when the verification migration is applied, a new account must prove its
     # address. It gets the verification link now and the welcome email after it is confirmed.

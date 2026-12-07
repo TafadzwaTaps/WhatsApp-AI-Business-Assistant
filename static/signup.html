@@ -172,6 +172,7 @@
   }
 </style>
 <script src="/static/cookie-session.js"></script>
+<script src="/static/attribution.js" defer></script>
 </head>
 <body>
 
@@ -736,6 +737,9 @@ async function submitForm() {
     ref_code:          _urlRef,
     website:           (document.getElementById('_website_url') || {value:''}).value,
   };
+  var _attr = null;
+  try { _attr = window.wbGetAttribution ? window.wbGetAttribution() : null; } catch (e) { _attr = null; }
+  if (_attr) payload.attribution = _attr;
 
   try {
     var res  = await fetch(API + '/auth/signup', {
@@ -760,6 +764,7 @@ async function submitForm() {
     localStorage.setItem('wazi_user',    payload.username);
     localStorage.setItem('wazi_biz',     data.business_name);
     if (data.business_id) localStorage.setItem('wazi_business_id', String(data.business_id));
+    try { localStorage.removeItem('wb_attr'); } catch (e) {}
 
     showSuccess(payload, data);
 
