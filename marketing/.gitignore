@@ -1,0 +1,12 @@
+# Records that may contain contact details or business data: never commit.
+leads/**
+!leads/**/
+!leads/**/.gitkeep
+!leads/README.md
+customer-success/**/records/
+*.csv
+*.xlsx
+exports/
+private/
+*.local.md
+.env*

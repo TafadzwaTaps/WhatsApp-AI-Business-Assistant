@@ -1,0 +1,12 @@
+# Daily marketing report: YYYY-MM-DD
+- Work completed:
+- Content created (IDs):
+- Content approved (IDs):
+- Content published (IDs, by founder):
+- Qualified prospects identified (count, batch file):
+- Customer activation opportunities:
+- Available metrics (source, date; else "unavailable"):
+- Pending approvals:
+- Blockers:
+- Next actions:
+- Estimated cost: $0 cash; agents run:
