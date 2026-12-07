@@ -86,8 +86,8 @@ TIERS: dict[str, dict] = {
         "price_monthly":       4.99,
         "price_annual":        48,      # $4/mo — save 20%
         "trial_days":          0,
-        "messages_per_day":    200,
-        "products_limit":      20,
+        "messages_per_day":    200,     # = core/plan_guard.PLAN_AI_REQUEST_LIMITS["STARTER"]
+        "products_limit":      25,      # = core/plan_guard.PLAN_PRODUCT_LIMITS["STARTER"]
         "campaigns":           False,
         "analytics":           False,
         "multi_agent":         False,
@@ -95,7 +95,7 @@ TIERS: dict[str, dict] = {
         "priority_support":    False,
         "ai_roles":            False,
         "catalog_images":      True,
-        "broadcasts_per_month":2,
+        "broadcasts_per_month":-1,      # no monthly cap is enforced; /broadcast is rate-limited only
         "contacts_limit":      200,
         "stripe_price_id_monthly": os.getenv("STRIPE_PRICE_STARTER_MONTHLY", ""),
         "stripe_price_id_annual":  os.getenv("STRIPE_PRICE_STARTER_ANNUAL",  ""),
@@ -106,7 +106,7 @@ TIERS: dict[str, dict] = {
         "price_monthly":       12,
         "price_annual":        115,
         "trial_days":          0,
-        "messages_per_day":    -1,
+        "messages_per_day":    1000,    # = core/plan_guard.PLAN_AI_REQUEST_LIMITS["GROWTH"] (AI replies/day)
         "products_limit":      -1,
         "campaigns":           True,
         "analytics":           True,
