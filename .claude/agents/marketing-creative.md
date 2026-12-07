@@ -3,7 +3,7 @@ name: marketing-creative
 description: "WaziBot creative director and video producer. Maintains the existing WaziBot visual identity and writes design briefs, carousel layouts, storyboards, screen-recording shot lists, thumbnail concepts, flyer layouts and image-generation prompts. Produces briefs, not claimed finished assets."
 tools: Read, Grep, Glob, Write, Edit
 model: sonnet
-maxTurns: 16
+maxTurns: 28
 hooks:
   PreToolUse:
     - matcher: "Write|Edit|NotebookEdit"

@@ -23,8 +23,9 @@ Arguments: `$ARGUMENTS`
 1. **Review (parallel):** marketing-analytics on last week's data the founder supplied (skip if none, mark unavailable); marketing-research for this week's events, seasonal hooks and competitor news.
 2. **Plan:** marketing-cmo writes `strategy/weekly/YYYY-MM-DD-week-plan.md`: objective for the week, channel mix, the pillar split, and an assignment list. Respect founder capacity (one person filming and posting).
 3. **Create (parallel where possible):** marketing-content writes every item in the calendar to `content/drafts/`; then marketing-creative writes the visual briefs and marketing-social-media writes the publishing packs; marketing-seo only for search items.
-4. **Gate:** marketing-quality-compliance reviews every draft and fills `content/QUEUE.md`.
-5. **Report:** CMO adds a one-page summary to the week plan. Show the founder the 7-day calendar table and the queue.
+4. **Check:** Before QA, run the automatic checker: `python marketing/tools/mkt.py lint` (Bash). Fix every BLOCK item (send it back to marketing-content) before calling QA. Use `python marketing/tools/mkt.py utm ...` to build every tracked link; never hand-type UTM links.
+5. **Gate:** marketing-quality-compliance reviews every draft and fills `content/QUEUE.md`.
+6. **Report:** CMO adds a one-page summary to the week plan. Run `python marketing/tools/mkt.py dashboard`. Show the founder the 7-day calendar table and the queue.
 
 ## Finish
 Reply to the founder with: what was produced (file paths), items waiting in `marketing/content/QUEUE.md` for their decision, blockers and unverified facts, and the one decision you need from them (if any). Keep it short. Do not commit.

@@ -22,7 +22,8 @@ Arguments: `$ARGUMENTS`
 ## Steps
 1. Ask the founder for one real thing that happened this week if none is supplied (a build, a customer conversation with permission, a lesson, a number from PRODUCT_FACTS).
 2. marketing-brand-pr drafts 1–3 posts (default 3 for 'this week'): hook line, 120–250 words, one idea, one question or CTA, UTM link in the post or first comment (`utm_source=linkedin&utm_medium=organic_social`).
-3. marketing-quality-compliance reviews; add to the queue.
+3. Before QA, run the automatic checker: `python marketing/tools/mkt.py lint` (Bash). Fix every BLOCK item (send it back to marketing-content) before calling QA. Use `python marketing/tools/mkt.py utm ...` to build every tracked link; never hand-type UTM links.
+4. marketing-quality-compliance reviews; add to the queue.
 
 ## Finish
 Reply to the founder with: what was produced (file paths), items waiting in `marketing/content/QUEUE.md` for their decision, blockers and unverified facts, and the one decision you need from them (if any). Keep it short. Do not commit.

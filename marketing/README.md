@@ -32,6 +32,40 @@ Draft-only AI marketing team inside Claude Code. It researches, writes, plans, c
 2. Reply "approve MKT-20261208-IG-1" (or "approve with edit: …", or "reject: …"). Only your own words count.
 3. Approved files move to `content/approved/`. You publish by hand, then say "published MKT-…" so it moves to `content/published/`.
 
+## Tools you (or Claude) can run directly
+From the project folder in PowerShell:
+```powershell
+python marketing/tools/mkt.py status
+```
+```powershell
+python marketing/tools/mkt.py approve MKT-20261208-IG-1 --by founder
+```
+```powershell
+python marketing/tools/mkt.py published MKT-20261208-IG-1 --url https://www.instagram.com/p/...
+```
+```powershell
+python marketing/tools/mkt.py dashboard
+```
+- `lint` checks drafts for banned claims, unapproved facts, wrong domain and broken tracking links.
+- `utm` builds a valid tracking link.
+- `activation <export.csv>` turns a business export into a funnel and priority list (see `customer-success/activation/EXPORT_SPEC.md`).
+- `dashboard` writes `marketing/dashboard/index.html`; open it in a browser. Unknown numbers show as "unavailable".
+- Approve refuses items QA blocked or the checker fails; publish refuses unapproved or already-published items (no duplicates).
+- Tests: `python -m pytest marketing/tools -q`.
+
+## This week
+- Plan: `strategy/weekly/2026-12-07-week-plan.md` (8–14 Dec 2026)
+- Publishing packs: `campaigns/instagram/2026-12-07-week-pack.md`, `campaigns/linkedin/2026-12-07-week-pack.md`
+- Filming briefs: `assets/videos/`, `assets/carousels/`, `assets/images/`
+- Queue: `content/QUEUE.md`
+- Activation playbooks: `customer-success/activation/PLAYBOOK-*.md`, `customer-success/retention/TRIAL_TO_PAID.md`
+
+## Proposals waiting for you
+- Founder voice: `assets/brand/VOICE_PROPOSED.md`
+- Scheduling (automation): `AUTOMATION_SCHEDULE_PROPOSAL.md`
+- Plan facts to decide: `docs/ai-development/PLAN_FACTS_VERIFICATION.md`
+- Engineering requests: `ENGINEERING_REQUESTS.md`
+
 ## Pausing everything
 ```powershell
 New-Item "marketing\STOP" -ItemType File

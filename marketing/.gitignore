@@ -10,3 +10,5 @@ exports/
 private/
 *.local.md
 .env*
+dashboard/index.html
+automation/locks/

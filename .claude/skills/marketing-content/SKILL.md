@@ -22,8 +22,9 @@ Arguments: `$ARGUMENTS`
 ## Steps
 1. Turn `$ARGUMENTS` into a brief (audience, objective, platform, format, count). Ask one question only if the request is unusable.
 2. marketing-content drafts the items; marketing-creative adds briefs for visual items.
-3. marketing-quality-compliance reviews and updates `content/QUEUE.md`.
-4. Show the founder the finished drafts inline (short ones) and the queue rows.
+3. Before QA, run the automatic checker: `python marketing/tools/mkt.py lint` (Bash). Fix every BLOCK item (send it back to marketing-content) before calling QA. Use `python marketing/tools/mkt.py utm ...` to build every tracked link; never hand-type UTM links.
+4. marketing-quality-compliance reviews and updates `content/QUEUE.md`.
+5. Show the founder the finished drafts inline (short ones) and the queue rows.
 
 ## Finish
 Reply to the founder with: what was produced (file paths), items waiting in `marketing/content/QUEUE.md` for their decision, blockers and unverified facts, and the one decision you need from them (if any). Keep it short. Do not commit.

@@ -21,7 +21,7 @@ Arguments: `$ARGUMENTS`
 
 ## Steps
 1. Get data: ask the founder for a current, minimal export (business ref, industry, country, signup date, onboarding done, products count, WhatsApp configured, customer conversations last 7/30 days, orders/bookings, trial end, plan). Prefer the Super Admin "never activated" list plus counts. Save raw data only under `marketing/customer-success/activation/records/` (git-ignored). Do not query the database.
-2. marketing-analytics: funnel counts by stage (aggregate).
+2. Run `python marketing/tools/mkt.py activation <export.csv>` (columns in `marketing/customer-success/activation/EXPORT_SPEC.md`). It writes the private priority list to `customer-success/activation/records/` and aggregate counts to `analytics/activation-latest.json`. marketing-analytics interprets the aggregate funnel.
 3. marketing-customer-success: per-business stage, blocker, recommended help, draft check-in message.
 4. marketing-growth: biggest leak and one experiment. marketing-email: lifecycle email gaps vs the existing emails (no duplicate trial reminders).
 5. Show the founder a prioritised list (most likely to activate first) with draft messages to send from Super Admin or their own WhatsApp.

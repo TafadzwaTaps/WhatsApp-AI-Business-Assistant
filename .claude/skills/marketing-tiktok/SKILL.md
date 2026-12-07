@@ -23,7 +23,8 @@ Arguments: `$ARGUMENTS`
 1. List approved/published Reels suitable for TikTok (from `content/approved/`, `content/published/`).
 2. marketing-social-media adapts them (caption, on-screen text, sound note, hashtags, `utm_source=tiktok`).
 3. If new videos are needed, marketing-content writes scripts and marketing-creative storyboards.
-4. QA review and queue.
+4. Before QA, run the automatic checker: `python marketing/tools/mkt.py lint` (Bash). Fix every BLOCK item (send it back to marketing-content) before calling QA. Use `python marketing/tools/mkt.py utm ...` to build every tracked link; never hand-type UTM links.
+5. QA review and queue.
 
 ## Finish
 Reply to the founder with: what was produced (file paths), items waiting in `marketing/content/QUEUE.md` for their decision, blockers and unverified facts, and the one decision you need from them (if any). Keep it short. Do not commit.

@@ -52,8 +52,8 @@ Last full review: 2026-12-07, by Claude from the repository on branch `ui-enhanc
 | C16 | Mobile app (Expo/React Native, separate repo) | founder memory note | Unverified (store release status unknown) | No |
 | C17 | "Live and taking first order within minutes of signing up" | faq.html | Unverified (no measurement) | No; use "set up without a developer" |
 | C18 | Enterprise: white-label, API access, SLA, dedicated infrastructure, account manager | pricing.html | Unverified | No |
-| C19 | Multiple staff members on Growth | pricing.html says yes; stripe_service.py `growth.multi_agent: False` | Conflict | No |
-| C20 | Priority support on Growth | pricing.html says yes; stripe_service.py `growth.priority_support: False` | Conflict | No |
+| C19 | Multiple staff members on Growth | Founder decision 2026-12-07: not offered. Removed from pages and TIERS locally (not yet deployed) | Decided: not a feature | No (never claim) |
+| C20 | Priority support on Growth | Founder decision 2026-12-07: not offered. All plans list email support (hello@wazibothq.com). Fixed locally, not yet deployed | Decided: not a feature | No (never claim) |
 
 ## D. Pricing and trial (code: backend/billing/stripe_service.py; page: static/pricing.html)
 | ID | Fact | Status | Public use |
@@ -65,11 +65,13 @@ Last full review: 2026-12-07, by Claude from the repository on branch `ui-enhanc
 | D5 | Same USD prices in every region today | Verified (repo) | Yes ("prices in USD") |
 | D6 | Cancel any time from Settings → Payments (pricing.html) | Verified (repo) | Yes |
 | D7 | After trial: what happens | **Conflict**: FAQ says "account becomes read-only"; code has a Free tier (30 AI messages/day, 5 products, 50 contacts) and a restriction after a 24h grace period | No |
-| D8 | Starter limits | **Conflict**: cards say 20 products and 200 AI messages/day (matches code); comparison table says 100 products and 500/month | No; until fixed, say only "Starter $4.99/month" |
-| D9 | Starter: live inbox and human handoff | **Conflict**: card shows ✗ inbox; table shows ✓ inbox, ✗ handoff; code never gates inbox or handoff | No |
-| D10 | Starter: broadcast campaigns | **Conflict**: page and TIERS say no; plan_guard feature map says `broadcast: STARTER` | No |
+| D8 | Starter limits | Decided 2026-12-07: 25 products, 200 AI replies/day (both enforced). Pages and TIERS fixed locally, NOT YET DEPLOYED | No until the deploy is confirmed live (then Yes); until then say only "Starter $4.99/month" |
+| D9 | Starter: live inbox and human handoff | Code never gates them; pages now show ✓ for Starter locally, NOT YET DEPLOYED | No until the deploy is confirmed live (then Yes) |
+| D10 | Starter: broadcast campaigns | Decided 2026-12-07: advertise only what is enforced. Starter can send broadcasts and campaigns (plan_guard STARTER); scheduled campaigns need Growth; no monthly broadcast cap. Fixed locally, NOT YET DEPLOYED | No until the deploy is confirmed live (then Yes) |
 | D11 | Trial broadcasts | page "✓"; code limit 5 per month during trial | Verified (repo) | Say "broadcast campaigns" without "unlimited" |
 | D12 | "Introductory pricing, may be reviewed" notice | pricing.html | Verified (repo) | Do not use in promotion; no urgency claims |
+| D13 | Growth AI messages | Decided 2026-12-07: "up to 1,000 AI replies a day" (enforced); never "unlimited". Fixed locally, NOT YET DEPLOYED | No until the deploy is confirmed live (then Yes) |
+| D14 | Starter product limit | Decided 2026-12-07: 25 (enforced). Fixed locally, NOT YET DEPLOYED | No until the deploy is confirmed live (then Yes) |
 
 ## E. Statistics
 | ID | Fact | Status | Public use |
@@ -93,6 +95,6 @@ Last full review: 2026-12-07, by Claude from the repository on branch `ui-enhanc
 
 ## H. Open founder decisions
 1. Confirm the Yes rows are live (see top).
-2. Decide D7–D10 and C19–C20 (one truth for the pricing page and code); see `docs/ai-development/PRICING_PAGE_FIX_PROPOSAL.md`.
+2. Decide D7–D10, D13–D14 and C19–C20 (one truth for the pricing page and code); full comparison of page, plan API, server enforcement and dashboard in `docs/ai-development/PLAN_FACTS_VERIFICATION.md` (2026-12-07).
 3. Supply official social profile URLs (A6).
 4. Supply a fresh dated baseline for E1.

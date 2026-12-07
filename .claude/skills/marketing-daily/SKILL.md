@@ -23,7 +23,8 @@ Arguments: `$ARGUMENTS`
 1. Read `content/QUEUE.md`, today's entries in `strategy/weekly/` and `content/scheduled/`; list what should be published today and what is waiting for approval.
 2. If the founder pasted new data (insights, comments, sign-ups), save a summary via marketing-analytics only if more than a few numbers; otherwise summarise yourself.
 3. Pick at most two specialists for today (CMO decides from the weekly plan): e.g. lead-generation for 5–10 prospects, customer-success for activation follow-ups, social-media for comment replies the founder pasted.
-4. Write `marketing/reports/daily/YYYY-MM-DD.md` using `marketing/templates/reports/daily-report.md`.
+4. Run `python marketing/tools/mkt.py lint` on any new drafts and `python marketing/tools/mkt.py dashboard`.
+5. Write `marketing/reports/daily/YYYY-MM-DD.md` using `marketing/templates/reports/daily-report.md`.
 Keep the whole run small; this is not the weekly run.
 
 ## Finish
