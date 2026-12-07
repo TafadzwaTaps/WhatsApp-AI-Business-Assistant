@@ -73,9 +73,9 @@ def test_support_session_cannot_change_the_owner_email(client, authed, monkeypat
     monkeypatch.setattr(crud, "update_business", lambda b, d: saved.append(d.dict()) or {"id": b})
     r = client.patch("/me", json={"owner_email": "attacker@example.com"}, headers=_imp())
     assert r.status_code == 403 and saved == []
-    # support sessions are read-only: other profile edits are refused too (Phase 5 policy)
+    # other profile edits are allowed for support sessions (they are audited)
     r2 = client.patch("/me", json={"description": "hello"}, headers=_imp())
-    assert r2.status_code == 403 and saved == []
+    assert r2.status_code == 200 and saved and "owner_email" not in {k for d in saved for k, v in d.items() if v}
 
 
 def test_support_session_can_still_read(client, authed, monkeypatch):

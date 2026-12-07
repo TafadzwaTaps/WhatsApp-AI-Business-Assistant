@@ -255,7 +255,7 @@
   <div id="impersonation-banner" style="display:none;background:rgba(168,85,247,0.15);border:1px solid rgba(168,85,247,0.4);
        border-radius:8px;padding:10px 14px;margin-bottom:14px;font-family:var(--mono);font-size:12px;
        display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-    <span>🕵️ Viewing as <strong id="impersonation-banner-text">—</strong> <em>(read-only support session)</em></span>
+    <span>🕵️ Viewing as <strong id="impersonation-banner-text">—</strong> <em>(support session: your changes are logged; password, payouts and billing stay locked)</em></span>
     <button class="btn btn-ghost" onclick="exitImpersonation()">Exit — Return to Admin</button>
   </div>
 
@@ -374,88 +374,6 @@
       <div class="panel-body">
         <table><thead><tr><th scope="col">ID</th><th scope="col">Business</th><th scope="col">Username</th><th scope="col">Phone ID</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
         <tbody id="sa-biz-table"></tbody></table>
-      </div>
-    </div>
-  </div>
-
-  <!-- SUPERADMIN AUDIT & ABUSE (SuperAdmin 2.0) -->
-  <div id="section-admin-audit" class="section">
-    <div class="topbar">
-      <h1 class="page-title">Audit, Abuse <span class="purple">& Security</span></h1>
-      <button class="btn btn-purple" onclick="runAbuseScan()"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-search"/></svg> Run Abuse Scan</button>
-    </div>
-    <div style="font-family:var(--mono);font-size:11px;color:var(--text-dim);margin-bottom:14px;">
-      Transparent, multi-signal review only — nothing here auto-suspends or auto-labels a business as fake.
-      Every flag shows exactly which signal fired and the evidence; a SuperAdmin decides what happens next.
-    </div>
-
-    <div class="panel full" style="margin-bottom:16px;">
-      <div class="panel-header">
-        <div class="panel-title"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-shield"/></svg> Security Dashboard <span style="font-weight:400;color:var(--text-dim);font-size:10px;">— live snapshot, resets on redeploy</span></div>
-        <button class="panel-action" onclick="loadAdminSecurity()"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-refresh"/></svg> Refresh</button>
-      </div>
-      <div class="panel-body" style="padding:14px 16px;">
-        <div id="sa-security-summary" style="display:flex;gap:16px;flex-wrap:wrap;font-family:var(--mono);font-size:12px;margin-bottom:10px;">Loading…</div>
-        <div id="sa-security-details" style="display:flex;flex-direction:column;gap:6px;font-family:var(--mono);font-size:11px;"></div>
-      </div>
-    </div>
-
-    <div class="panel full" style="margin-bottom:16px;">
-      <div class="panel-header">
-        <div class="panel-title"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-chart"/></svg> Security History <span style="font-weight:400;color:var(--text-dim);font-size:10px;">— persisted, survives redeploy</span></div>
-        <button class="panel-action" onclick="loadSecurityHistory()"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-refresh"/></svg> Refresh</button>
-      </div>
-      <div class="panel-body">
-        <div id="sa-security-history-summary" style="font-family:var(--mono);font-size:12px;padding:12px 16px;">Loading…</div>
-        <table><thead><tr><th scope="col">Date</th><th scope="col">IP Flagged</th><th scope="col">Account Lockouts</th><th scope="col">Bad Webhook Sig</th><th scope="col">Signup Limit</th></tr></thead>
-        <tbody id="sa-security-history-table"><tr><td colspan="5"><div class="empty">Loading…</div></td></tr></tbody></table>
-      </div>
-    </div>
-
-    <div class="panel full" style="margin-bottom:16px;">
-      <div class="panel-header">
-        <div class="panel-title"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-megaphone"/></svg> Campaign Volume <span style="font-weight:400;color:var(--text-dim);font-size:10px;">— last 7 days, tracked since Phase 10 deployed</span></div>
-        <button class="panel-action" onclick="loadCampaignUsage()"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-refresh"/></svg> Refresh</button>
-      </div>
-      <div class="panel-body">
-        <div id="sa-campaign-usage-summary" style="font-family:var(--mono);font-size:12px;padding:12px 16px;">Loading…</div>
-        <table><thead><tr><th scope="col">Business</th><th scope="col">Sends</th><th scope="col">Recipients</th></tr></thead>
-        <tbody id="sa-campaign-usage-table"><tr><td colspan="3"><div class="empty">Loading…</div></td></tr></tbody></table>
-      </div>
-    </div>
-
-    <div class="panel full" style="margin-bottom:16px;">
-      <div class="panel-header"><div class="panel-title"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-alert"/></svg> Open Risk Flags</div><button class="panel-action" onclick="loadAdminAudit()"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-refresh"/></svg> Refresh</button></div>
-      <div class="panel-body">
-        <table><thead><tr><th scope="col">Business</th><th scope="col">Risk</th><th scope="col">Reason</th><th scope="col">Evidence</th><th scope="col">Flagged</th><th scope="col">Actions</th></tr></thead>
-        <tbody id="sa-risk-flags-table"><tr><td colspan="6"><div class="empty">Loading…</div></td></tr></tbody></table>
-      </div>
-    </div>
-
-    <div class="panel full" style="margin-bottom:16px;">
-      <div class="panel-header"><div class="panel-title"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-file"/></svg> Recent Admin Actions (Audit Log)</div><button class="panel-action" onclick="loadAdminAudit()"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-refresh"/></svg> Refresh</button></div>
-      <div class="panel-body">
-        <table><thead><tr><th scope="col">When</th><th scope="col">Admin</th><th scope="col">Action</th><th scope="col">Business</th><th scope="col">Reason</th></tr></thead>
-        <tbody id="sa-audit-log-table"><tr><td colspan="5"><div class="empty">Loading…</div></td></tr></tbody></table>
-      </div>
-    </div>
-
-    <div class="panel full">
-      <div class="panel-header"><div class="panel-title"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-upload"/></svg> Export Data <span style="font-weight:400;color:var(--text-dim);font-size:10px;">— every export is audit-logged above</span></div></div>
-      <div class="panel-body" style="padding:14px 16px;">
-        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-          <select id="sa-export-dataset" style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;
-                  padding:8px 10px;color:var(--text);font-family:var(--mono);font-size:11px;outline:none;">
-            <option value="businesses">businesses</option>
-            <option value="audit_logs">audit_logs</option>
-            <option value="risk_flags">risk_flags</option>
-            <option value="subscription_events">subscription_events</option>
-            <option value="campaign_log">campaign_log</option>
-            <option value="security_events">security_events</option>
-          </select>
-          <button class="btn btn-ghost" onclick="exportDataset('csv')">⬇ Download CSV</button>
-          <button class="btn btn-ghost" onclick="exportDataset('json')">⬇ Download JSON</button>
-        </div>
       </div>
     </div>
   </div>
@@ -622,6 +540,48 @@
           <button type="button" class="btn btn-ghost" id="sc-audit-prev" disabled>Previous</button>
           <span id="sc-audit-page">Page 1</span>
           <button type="button" class="btn btn-ghost" id="sc-audit-next" disabled>Next</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Moved from the former "Audit, Abuse & Security" page -->
+    <div style="font-family:var(--mono);font-size:11px;color:var(--text-dim);margin:4px 0 10px;">
+      Abuse review: transparent, multi-signal checks only. Nothing here auto-suspends or auto-labels a business as fake;
+      every flag shows which signal fired and the evidence, and a Super Admin decides what happens next.
+    </div>
+    <div class="panel full" style="margin-bottom:16px;">
+      <div class="panel-header"><div class="panel-title"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-alert"/></svg> Open Risk Flags</div><div style="display:flex;gap:6px;"><button class="panel-action" id="sa-abuse-scan-btn"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-search"/></svg> Run Abuse Scan</button><button class="panel-action" id="sa-risk-refresh-btn"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-refresh"/></svg> Refresh</button></div></div>
+      <div class="panel-body">
+        <table><thead><tr><th scope="col">Business</th><th scope="col">Risk</th><th scope="col">Reason</th><th scope="col">Evidence</th><th scope="col">Flagged</th><th scope="col">Actions</th></tr></thead>
+        <tbody id="sa-risk-flags-table"><tr><td colspan="6"><div class="empty">Loading…</div></td></tr></tbody></table>
+      </div>
+    </div>
+    <div class="panel full" style="margin-bottom:16px;">
+      <div class="panel-header">
+        <div class="panel-title"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-megaphone"/></svg> Campaign Volume <span style="font-weight:400;color:var(--text-dim);font-size:10px;">— last 7 days, tracked since Phase 10 deployed</span></div>
+        <button class="panel-action" id="sa-campaign-refresh-btn"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-refresh"/></svg> Refresh</button>
+      </div>
+      <div class="panel-body">
+        <div id="sa-campaign-usage-summary" style="font-family:var(--mono);font-size:12px;padding:12px 16px;">Loading…</div>
+        <table><thead><tr><th scope="col">Business</th><th scope="col">Sends</th><th scope="col">Recipients</th></tr></thead>
+        <tbody id="sa-campaign-usage-table"><tr><td colspan="3"><div class="empty">Loading…</div></td></tr></tbody></table>
+      </div>
+    </div>
+    <div class="panel full" style="margin-bottom:16px;">
+      <div class="panel-header"><div class="panel-title"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-upload"/></svg> Export Data <span style="font-weight:400;color:var(--text-dim);font-size:10px;">— every export is audit-logged in the Audit Trail</span></div></div>
+      <div class="panel-body" style="padding:14px 16px;">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+          <select id="sa-export-dataset" style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;
+                  padding:8px 10px;color:var(--text);font-family:var(--mono);font-size:11px;outline:none;">
+            <option value="businesses">businesses</option>
+            <option value="audit_logs">audit_logs</option>
+            <option value="risk_flags">risk_flags</option>
+            <option value="subscription_events">subscription_events</option>
+            <option value="campaign_log">campaign_log</option>
+            <option value="security_events">security_events</option>
+          </select>
+          <button class="btn btn-ghost" id="sa-export-csv-btn">⬇ Download CSV</button>
+          <button class="btn btn-ghost" id="sa-export-json-btn">⬇ Download JSON</button>
         </div>
       </div>
     </div>
@@ -814,8 +774,22 @@
       <div style="margin-top:10px;">
         <button class="btn btn-ghost" style="color:var(--purple);border-color:rgba(168,85,247,0.35);" onclick="impersonateBusiness(_saCurrentDetailId)"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-eye"/></svg> View as Business</button>
         <div style="font-family:var(--mono);font-size:10px;color:var(--text-dim);margin-top:4px;">
-          Logs you in as this business for up to 30 minutes. Requires a reason; always audit-logged.
+          Logs you in as this business for up to 30 minutes so you can fix problems for them. Requires a reason; every change is audit-logged. Password, payouts and billing stay locked.
         </div>
+      </div>
+
+      <div style="margin-top:14px;border-top:1px solid var(--border);padding-top:10px;">
+        <div style="font-family:var(--mono);font-size:12px;color:var(--text-dim);margin-bottom:6px;"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-star"/></svg> Extend free trial</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+          <label for="sa-trial-days" class="sr-only">Days to add</label>
+          <select id="sa-trial-days" style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:6px 8px;font-family:var(--mono);font-size:12px;">
+            <option value="7">+7 days</option><option value="14" selected>+14 days</option><option value="30">+30 days</option><option value="custom">Other…</option>
+          </select>
+          <input type="number" id="sa-trial-custom" min="1" max="90" placeholder="days (1–90)" aria-label="Custom number of days" style="display:none;width:110px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:6px 8px;font-family:var(--mono);font-size:12px;"/>
+          <input type="text" id="sa-trial-reason" maxlength="500" placeholder="Reason (required)" aria-label="Reason for extending the trial" style="flex:1;min-width:160px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:6px 8px;font-family:var(--mono);font-size:12px;"/>
+          <button class="btn btn-ghost" id="sa-trial-btn" onclick="saExtendTrial()">Extend trial</button>
+        </div>
+        <div id="sa-trial-status" role="status" style="font-family:var(--mono);font-size:10px;color:var(--text-dim);margin-top:4px;">Adds days from the current trial end (or from today if it has ended). Also moves a Stripe trial. Logged.</div>
       </div>
 
       <div id="sa-detail-usage" style="margin-top:10px;"></div>

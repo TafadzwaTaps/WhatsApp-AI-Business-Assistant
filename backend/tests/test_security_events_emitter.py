@@ -246,7 +246,7 @@ def test_revoked_token_is_recorded(client, monkeypatch):
 def test_support_session_write_is_recorded_once(client):
     token = auth.create_access_token({"sub": "shop", "role": "business", "business_id": 2,
                                       "impersonated_by": "root"})
-    r = client.post("/chat/read/1", headers={"Authorization": f"Bearer {token}"})
+    r = client.post("/me/delete-account", headers={"Authorization": f"Bearer {token}"}, json={})
     assert r.status_code == 403
     assert [e["username"] for e in _of_type("support_write_blocked")] == ["root"]
     assert not _of_type("admin_action")             # the audit row for it is not a second event

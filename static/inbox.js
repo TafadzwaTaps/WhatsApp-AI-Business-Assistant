@@ -939,7 +939,7 @@ function autoResize(el) {
 /* ── READ TRACKING ──────────────────────────────────────── */
 async function markRead() {
   if (!currentCustomerId) return;
-  // A read-only support session cannot change anything (the server answers 403): do not even try.
+  // A support session only looks: opening a chat must not mark it read for the owner.
   try { if (sessionStorage.getItem('wazi_impersonating')) return; } catch (_) {}
   try {
     await apiFetch(`/chat/read/${currentCustomerId}`, { method: 'POST' });

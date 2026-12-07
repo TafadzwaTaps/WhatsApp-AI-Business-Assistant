@@ -42,8 +42,8 @@ def log_admin_action(
     ip_address: Optional[str] = None,
     user_agent: Optional[str] = None,
     actor_role: str = "superadmin",
-) -> None:
-    """Best-effort insert of one audit-log row. Never raises."""
+) -> bool:
+    """Best-effort insert of one audit-log row. Never raises. False if the row was not written."""
     if not str(action).startswith("support."):
         from services.security_events import emit
         emit("data_export" if action == "data_export" else "admin_action", username=actor_username,
@@ -62,8 +62,10 @@ def log_admin_action(
             "user_agent":     user_agent,
         }
         supabase.table("admin_audit_logs").insert(row).execute()
+        return True
     except Exception as exc:
         record_dropped("admin_audit_logs", action, exc)
+        return False
 
 
 def list_audit_logs(

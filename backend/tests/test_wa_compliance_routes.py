@@ -88,10 +88,10 @@ def test_recording_without_the_migration_is_a_clear_503(client, db):
     assert r.status_code == 503
 
 
-def test_support_sessions_cannot_record_consent_or_register_templates(client, db):
+def test_support_sessions_cannot_record_consent_but_can_register_templates(client, db):
     h = _h(impersonated_by="root")
     assert client.post("/me/whatsapp/consent", headers=h, json={"phones": [P1], "status": "opted_in", "source": "import", "note": "x"}).status_code == 403
-    assert client.post("/me/whatsapp/templates", headers=h, json={"purpose": "campaign", "name": "promo"}).status_code == 403
+    assert client.post("/me/whatsapp/templates", headers=h, json={"purpose": "campaign", "name": "promo"}).status_code != 403
     assert client.get("/me/whatsapp/consent", headers=h).status_code == 200            # looking is allowed
 
 
