@@ -97,7 +97,7 @@ def templates_list(user=Depends(require_business)):
 
 
 @router.post("/me/whatsapp/templates")
-def templates_register(body: TemplateRegister, request: Request, user=Depends(require_not_impersonated)):
+def templates_register(body: TemplateRegister, request: Request, user=Depends(require_business)):
     from services import wa_templates
     bid = user["business_id"]
     rate_limit("wa_templates", request, 30, 3600, key_suffix=str(bid))
@@ -112,7 +112,7 @@ def templates_register(body: TemplateRegister, request: Request, user=Depends(re
 
 
 @router.post("/me/whatsapp/templates/{template_id}/status")
-def templates_status(template_id: int, body: TemplateStatus, user=Depends(require_not_impersonated)):
+def templates_status(template_id: int, body: TemplateStatus, user=Depends(require_business)):
     from services import wa_templates
     try:
         ok = wa_templates.set_status(user["business_id"], template_id, body.status)

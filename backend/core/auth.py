@@ -9,6 +9,7 @@ Changes vs original:
 
 import hmac
 import os
+import re
 import secrets
 from datetime import datetime, timedelta
 
@@ -346,14 +347,23 @@ def revoke_token(token: str) -> bool:
         return False
 
 
-# ── Support ("view as business") sessions are READ-ONLY (Phase 5 policy) ──────────────────────
-# Enforced here, in the backend, for every route that authenticates through get_current_user:
-# a session minted by /admin/saas/tenants/{id}/impersonate may only read. Any write, and any
-# GET that reaches a paid or outbound service, is refused. Blocked attempts are audit-logged
-# every time; read access is logged once per (support user, business) per 10 minutes.
-# Exceptional writes need a separate, explicitly authorised and audited workflow (not built).
+# ── Support ("view as business") sessions: full control, with guarded exceptions ─────────────
+# A session minted by /admin/saas/tenants/{id}/impersonate may change what the owner can change
+# (products, orders, settings, inbox replies, campaigns), so the Super Admin can fix a business's
+# problem directly. Every change is audit-logged with the admin's name ("support.write"); reads are
+# logged once per (support user, business) per 10 minutes. Still refused, and logged every time:
+#   - the owner's account: password, username, sign-in, deleting the account (/auth/*,
+#     /me/delete-account); PATCH /me itself refuses a new owner_email
+#   - money: payout and payment details, refunds, marking orders paid, referral withdrawals, billing
+#   - the owner's own WhatsApp compliance declaration
+#   - exports and downloads of customer data, invoices, and debug/outbound test endpoints
+# Routes that use require_not_impersonated keep refusing support sessions on their own as well.
 _SUPPORT_SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
-_SUPPORT_POST_ALLOW = {"/campaigns/preview"}          # read-only: a dry run that sends nothing
+_SUPPORT_WRITE_DENY_PREFIXES = ("/auth/", "/billing/", "/me/payment-settings", "/me/delete-account",
+                                "/me/referral/withdraw", "/me/whatsapp/consent", "/admin/", "/platform/",
+                                "/debug/", "/me/test-whatsapp", "/payments/manual/")
+_SUPPORT_WRITE_DENY_PATTERN = re.compile(r"^/orders/[^/]+/(refund|approve-payment|payment)/?$")
+SUPPORT_REFUSAL = "This action is not available while viewing as another business."
 _SUPPORT_GET_DENY_PREFIXES = ("/debug/", "/me/test-whatsapp", "/me/export", "/me/data-export",
                               "/billing/connect", "/billing/invoices", "/marketing/qr/download")
 # Anything that exports or downloads data, or fetches an invoice, is refused for a support session
@@ -363,10 +373,11 @@ _support_access_logged: dict = {}
 _SUPPORT_ACCESS_LOG_INTERVAL = 600
 
 
-def _audit_support(action: str, payload: dict, request, extra: dict | None = None) -> None:
+def _audit_support(action: str, payload: dict, request, extra: dict | None = None) -> bool:
+    """True once the audit row is written."""
     try:
         from crud.admin_audit import log_admin_action
-        log_admin_action(
+        written = log_admin_action(
             actor_username=payload.get("impersonated_by"), action=action,
             target_type="business", target_id=payload.get("business_id"),
             business_id=payload.get("business_id"),
@@ -374,20 +385,27 @@ def _audit_support(action: str, payload: dict, request, extra: dict | None = Non
             ip_address=request.client.host if getattr(request, "client", None) else None,
             user_agent=request.headers.get("user-agent"),
         )
+        if written is not False:          # False only when the row was not written
+            return True
+        problem = "not written"
     except Exception as exc:
-        import logging as _l
-        _l.getLogger("wazibot.auth").warning("SUPPORT AUDIT NOT RECORDED (%s): %s %s admin=%s business=%s",
-                                            type(exc).__name__, action, getattr(request, "method", "?"),
-                                            payload.get("impersonated_by"), payload.get("business_id"))
+        problem = type(exc).__name__
+    import logging as _l
+    _l.getLogger("wazibot.auth").warning("SUPPORT AUDIT NOT RECORDED (%s): %s %s admin=%s business=%s",
+                                        problem, action, getattr(request, "method", "?"),
+                                        payload.get("impersonated_by"), payload.get("business_id"))
+    return False
 
 
 def _enforce_support_read_only(request, payload: dict) -> None:
     import logging as _l
     method = (request.method or "").upper()
     path = request.url.path or ""
-    denied = (method not in _SUPPORT_SAFE_METHODS and path not in _SUPPORT_POST_ALLOW) or \
-             (method in _SUPPORT_SAFE_METHODS and (path.startswith(_SUPPORT_GET_DENY_PREFIXES)
-                                                  or any(f in path for f in _SUPPORT_GET_DENY_FRAGMENTS)))
+    if method in _SUPPORT_SAFE_METHODS:
+        denied = path.startswith(_SUPPORT_GET_DENY_PREFIXES) or any(f in path for f in _SUPPORT_GET_DENY_FRAGMENTS)
+    else:
+        denied = path.startswith(_SUPPORT_WRITE_DENY_PREFIXES) or bool(_SUPPORT_WRITE_DENY_PATTERN.match(path)) \
+            or any(f in path for f in _SUPPORT_GET_DENY_FRAGMENTS)
     if denied:
         _l.getLogger("wazibot.auth").warning(
             "SUPPORT SESSION BLOCKED: %s %s  admin=%s  business=%s",
@@ -395,9 +413,14 @@ def _enforce_support_read_only(request, payload: dict) -> None:
         _audit_support("support.write_blocked", payload, request)
         from services.security_events import emit
         emit("support_write_blocked", request=request, username=payload.get("impersonated_by"),
-             business_id=payload.get("business_id"), rule="read_only")
-        raise HTTPException(status_code=403,
-                            detail="Support (view-as) sessions are read-only. This action is not available.")
+             business_id=payload.get("business_id"), rule="support_guard")
+        raise HTTPException(status_code=403, detail=SUPPORT_REFUSAL)
+    if method not in _SUPPORT_SAFE_METHODS:
+        # Every change is recorded with the admin's name; if it cannot be recorded, it does not happen.
+        if not _audit_support("support.write", payload, request):
+            raise HTTPException(status_code=503,
+                                detail="This change could not be recorded in the audit log, so it was not made. Try again.")
+        return
     if method in _SUPPORT_SAFE_METHODS:
         import time as _t
         key = (payload.get("impersonated_by"), payload.get("business_id"))

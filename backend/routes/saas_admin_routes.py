@@ -1312,3 +1312,38 @@ def saas_impersonate_business(
     except Exception as exc:
         log.error("saas_impersonate_business error: %s", exc)
         raise HTTPException(500, str(exc))
+
+
+# ── Extend a business's free trial (Super Admin) ─────────────────────────────
+from pydantic import BaseModel as _TrialBase, Field as _TrialField
+
+
+class ExtendTrialRequest(_TrialBase):
+    days: int = _TrialField(..., ge=1, le=90)
+    reason: str = _TrialField(..., min_length=3, max_length=500)
+
+
+@router.post("/admin/saas/tenants/{business_id}/extend-trial")
+def saas_extend_trial(business_id: int, body: ExtendTrialRequest, request: Request,
+                      user=Depends(require_superadmin)):
+    """Add days to the trial (from its current end, or from today if it has ended). Requires a
+    reason; always audit-logged. A Stripe trial is moved too; a paying business is refused."""
+    from services import trials
+    reason = body.reason.strip()
+    if len(reason) < 3:
+        raise HTTPException(422, "A reason is required to extend a trial.")
+    try:
+        result = trials.extend_trial(business_id, body.days)
+    except trials.TrialError as exc:
+        raise HTTPException(exc.status, exc.message)
+    except Exception as exc:
+        log.error("saas_extend_trial error  business=%s  err=%s", business_id, type(exc).__name__)
+        raise HTTPException(500, "Could not extend the trial. Please try again.")
+    log_admin_action(
+        actor_username=user.get("username"), action="business.trial_extended",
+        target_type="business", target_id=business_id, business_id=business_id, reason=reason,
+        metadata={"days": body.days, **result},
+        ip_address=request.client.host if request.client else None,
+        user_agent=request.headers.get("user-agent"),
+    )
+    return {"ok": True, "business_id": business_id, "days": body.days, **result}

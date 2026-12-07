@@ -92,6 +92,29 @@ class BusinessUpdate(BaseModel):
     # portal. Unknown fields are ignored by Pydantic.
 
 
+# A support ("view as") session may edit the profile, but not where money goes or the WhatsApp
+# credentials: those change only if the value actually differs, so an unchanged round-trip still saves.
+_SUPPORT_LOCKED_FIELDS = ("payment_number", "payment_name", "ecocash_number", "ecocash_name", "paypal_email",
+                          "whatsapp_token", "whatsapp_phone_id")
+_SUPPORT_LOCKED_FEATURE_KEYS = ("payment_toggles",)
+
+
+def _refuse_support_locked_fields(safe: dict, business_id) -> None:
+    current = crud.get_business_by_id(business_id) or {}
+    for field in _SUPPORT_LOCKED_FIELDS:
+        if field in safe and str(safe[field] or "") != str(current.get(field) or ""):
+            raise HTTPException(403, "This action is not available while viewing as another business.")
+    if isinstance(safe.get("features_json"), dict):
+        cur_fj = current.get("features_json") if isinstance(current.get("features_json"), dict) else {}
+        fj = dict(safe["features_json"])
+        for key in _SUPPORT_LOCKED_FEATURE_KEYS:      # payment on/off switches keep their stored value
+            if key in cur_fj:
+                fj[key] = cur_fj[key]
+            else:
+                fj.pop(key, None)
+        safe["features_json"] = fj
+
+
 @router.get("/me")
 def get_me(user=Depends(require_business)):
     b = crud.get_business_by_id(user["business_id"])
@@ -246,6 +269,8 @@ def _redact_stripe_secrets(b: dict) -> dict:
 def update_me(data: BusinessUpdate, user=Depends(require_business), request: Request = None):
     safe = data.dict(exclude_none=True)
     safe.pop("is_active", None)
+    if user.get("impersonated_by"):
+        _refuse_support_locked_fields(safe, user["business_id"])
     if isinstance(safe.get("features_json"), dict):
         # The "stripe" section is managed only by /me/payment-settings/stripe.
         # GET /me redacts the keys, so a client that round-trips features_json

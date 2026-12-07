@@ -14,7 +14,7 @@ from pydantic import BaseModel, validator
 import crud
 from services.order_money import order_amount_text as _order_amount
 from services.money import format_money as _money
-from core.auth import require_business, get_current_user
+from core.auth import require_business, get_current_user, require_not_impersonated
 from core.crypto import TokenDecryptionError
 
 log = logging.getLogger("wazibot")
@@ -987,7 +987,7 @@ async def paypal_webhook(request: Request):
 
 
 @router.post("/payments/manual/confirm")
-async def manual_payment_confirm(request: Request, user=Depends(require_business)):
+async def manual_payment_confirm(request: Request, user=Depends(require_not_impersonated)):
     from workflows.order_lifecycle import get_order, update_order_status_supabase
     body      = await request.json()
     try:

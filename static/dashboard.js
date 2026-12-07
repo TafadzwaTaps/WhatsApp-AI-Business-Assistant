@@ -720,7 +720,6 @@ function buildSidebar() {
       <div class="nav-section">Platform</div>
       <button class="nav-item admin-item active" aria-current="page" onclick="showSection('admin-overview',this);closeSidebar()"><span class="icon"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-globe"/></svg></span> Overview <span class="status-dot"></span></button>
       <button class="nav-item admin-item" onclick="showSection('admin-businesses',this);closeSidebar()"><span class="icon"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-building"/></svg></span> Businesses</button>
-      <button class="nav-item admin-item" onclick="showSection('admin-audit',this);closeSidebar()"><span class="icon"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-shield"/></svg></span> Audit & Abuse</button>
       <button class="nav-item admin-item" onclick="showSection('admin-security',this);closeSidebar()"><span class="icon"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-shield"/></svg></span> Security Center</button>
       <button class="nav-item admin-item" onclick="showSection('admin-controls',this);closeSidebar()"><span class="icon"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-alert-circle"/></svg></span> Platform Controls</button>
       <button class="nav-item admin-item" onclick="showSection('admin-cohorts',this);closeSidebar()"><span class="icon"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-trending"/></svg></span> Cohorts & Churn</button>`;
@@ -772,8 +771,7 @@ function showSection(name, btn) {
   if (btn) btn.classList.add('active');
   document.querySelectorAll('.nav-item').forEach(n => { if (n.classList.contains('active')) n.setAttribute('aria-current','page'); else n.removeAttribute('aria-current'); });
   if (name==='admin-overview'||name==='admin-businesses') loadAdminData();
-  if (name==='admin-audit') { loadAdminAudit(); loadCampaignUsage(); }
-  if (name==='admin-security') loadSecurityCenter();
+  if (name==='admin-security') { loadSecurityCenter(); loadAdminAudit(); loadCampaignUsage(); }
   if (name==='admin-controls') loadPlatformControls();
   if (name==='admin-cohorts') loadCohortsChurn();
   if (name==='orders') loadOrders();
@@ -1364,6 +1362,51 @@ async function resolveRiskFlag(flagId) {
   } catch (e) { toast('Failed to resolve flag: ' + e.message, true); }
 }
 
+// Super Admin: extend this business's free trial (POST /admin/saas/tenants/{id}/extend-trial).
+function _saTrialDays() {
+  const sel = document.getElementById('sa-trial-days');
+  if (!sel) return NaN;
+  if (sel.value !== 'custom') return parseInt(sel.value, 10);
+  return parseInt((document.getElementById('sa-trial-custom') || {}).value, 10);
+}
+
+document.addEventListener('change', (e) => {
+  if (e.target && e.target.id === 'sa-trial-days') {
+    const custom = document.getElementById('sa-trial-custom');
+    if (custom) custom.style.display = e.target.value === 'custom' ? '' : 'none';
+  }
+});
+
+async function saExtendTrial() {
+  const id = _saCurrentDetailId;
+  const statusEl = document.getElementById('sa-trial-status');
+  const reasonEl = document.getElementById('sa-trial-reason');
+  const btn = document.getElementById('sa-trial-btn');
+  const days = _saTrialDays();
+  const reason = (reasonEl?.value || '').trim();
+  const say = (msg, bad) => { if (statusEl) { statusEl.textContent = msg; statusEl.style.color = bad ? 'var(--red)' : 'var(--green)'; } };
+  if (!id) return;
+  if (!Number.isInteger(days) || days < 1 || days > 90) { say('Choose between 1 and 90 days.', true); return; }
+  if (reason.length < 3) { say('A reason is required (it goes in the audit log).', true); return; }
+  if (btn) btn.disabled = true;
+  try {
+    const res = await apiFetch(`${ROUTES.saasTenant}/${id}/extend-trial`, {
+      method: 'POST', body: JSON.stringify({ days, reason }),
+    });
+    if (!res || !res.ok) throw new Error('No confirmation from the server');
+    const end = new Date(res.trial_ends_at);
+    say(`Trial now ends ${end.toLocaleDateString()}${res.stripe_synced ? ' (Stripe updated too)' : ''}.`, false);
+    if (reasonEl) reasonEl.value = '';
+    toast(`Trial extended by ${days} days`);
+    if (_saCurrentDetailId === id) loadAdminBizDetailExtra(id);
+    try { loadAdminData(); } catch (_) {}
+  } catch (e) {
+    say('Not extended: ' + (e.message || 'error'), true);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 function closeAdminBizDetail() {
   const modal = document.getElementById('sa-biz-detail-modal');
   if (modal) modal.classList.remove('open');
@@ -1371,6 +1414,17 @@ function closeAdminBizDetail() {
 }
 
 // ── SuperAdmin 2.0 — Audit & Abuse section ──────────────────────────────────
+
+// Buttons of the abuse, campaign and export panels in the Security Center (no inline handlers there).
+document.addEventListener('click', (e) => {
+  const b = e.target && e.target.closest ? e.target.closest('button') : null;
+  if (!b) return;
+  if (b.id === 'sa-abuse-scan-btn') runAbuseScan();
+  else if (b.id === 'sa-risk-refresh-btn') loadAdminAudit();
+  else if (b.id === 'sa-campaign-refresh-btn') loadCampaignUsage();
+  else if (b.id === 'sa-export-csv-btn') exportDataset('csv');
+  else if (b.id === 'sa-export-json-btn') exportDataset('json');
+});
 
 async function loadAdminAudit() {
   const flagsTbody = document.getElementById('sa-risk-flags-table');
@@ -1405,9 +1459,6 @@ async function loadAdminAudit() {
   } catch (e) {
     toast('Failed to load audit/abuse data: ' + e.message, true);
   }
-
-  loadAdminSecurity();
-  loadSecurityHistory();
 }
 
 // SuperAdmin 2.0 Phase 6 — live security counters snapshot. Explicitly
