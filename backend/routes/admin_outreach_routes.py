@@ -10,6 +10,9 @@ Purely additive. Three things:
                                               audit entry written)
   POST /admin/outreach/{id}/send-email        send a support email to the owner
                                               through the portal (audited)
+  GET  /admin/attribution/summary?days=90     ENG-REQ-002: sign-ups by utm_source /
+                                              medium / campaign with activated and
+                                              paying counts (aggregates only)
 
 WhatsApp note: the Cloud API only allows free-text business-initiated messages
 inside the 24h customer-service window, so "one-click WhatsApp" is a wa.me link
@@ -24,11 +27,12 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from core.auth import require_superadmin
 from crud.admin_audit import log_admin_action
+from services.attribution import sanitize as sanitize_attribution
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -309,3 +313,80 @@ def mark_contacted(business_id: int, body: MarkContactedBody, request: Request,
                      target_type="business", target_id=business_id, business_id=business_id,
                      reason=f"contacted via {channel}", ip_address=ip, user_agent=ua)
     return {"ok": True}
+
+
+# ── ENG-REQ-002: sign-up attribution summary (read-only, aggregates only) ─────
+_UNKNOWN = "direct/unknown"
+_ACTIVATION_PROXY = ("has at least 1 order OR at least 1 WhatsApp customer record "
+                     "(a customers row is created when a customer first messages the business)")
+
+
+def _bucket() -> dict:
+    return {"signups": 0, "activated": 0, "paying": 0}
+
+
+@router.get("/admin/attribution/summary")
+def attribution_summary(days: int = Query(90, ge=1, le=730), user=Depends(require_superadmin)):
+    """Sign-ups in the last `days` days grouped by utm_source / utm_medium / utm_campaign.
+
+    Counts only: no business ids, names, emails or phones are returned. Businesses that signed
+    up without attribution (or before it existed) are counted under "direct/unknown".
+    """
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    try:
+        res = (_db().table("businesses")
+               .select("id,created_at,billing_status,features_json->signup_attribution")
+               .gte("created_at", since.isoformat())
+               .limit(10000).execute())
+    except Exception as exc:
+        log.error("attribution: businesses query failed: %s", type(exc).__name__)
+        raise HTTPException(500, "Could not load sign-ups.")
+
+    rows = []
+    for b in (res.data or []):
+        created = _parse(b.get("created_at"))
+        if b.get("id") is None or not created or created < since:
+            continue
+        attr = b.get("signup_attribution")
+        if attr is None and isinstance(b.get("features_json"), dict):
+            attr = b["features_json"].get("signup_attribution")
+        # Re-sanitised on read: features_json can be edited elsewhere, and only clean tags may
+        # ever become an aggregate key in this response.
+        rows.append((b, sanitize_attribution(attr)))
+
+    ids = [b["id"] for b, _ in rows]
+    activated_ids = (_ids_with_rows("orders", ids) | _ids_with_rows("customers", ids)) if ids else set()
+
+    totals = _bucket()
+    groups = {"utm_source": {}, "utm_medium": {}, "utm_campaign": {}}
+    for b, attr in rows:
+        activated = b["id"] in activated_ids
+        paying = (b.get("billing_status") or "").lower() in _PAID
+        targets = [totals]
+        for field, table in groups.items():
+            value = attr.get(field)
+            key = value if isinstance(value, str) and value else _UNKNOWN
+            targets.append(table.setdefault(key, _bucket()))
+        for t in targets:
+            t["signups"] += 1
+            t["activated"] += int(activated)
+            t["paying"] += int(paying)
+
+    def _rows(table: dict) -> list:
+        return sorted(({"value": k, **v} for k, v in table.items()),
+                      key=lambda r: (-r["signups"], r["value"]))
+
+    return {
+        "days": days,
+        "since": since.isoformat(),
+        "totals": totals,
+        "with_attribution": sum(1 for _, a in rows if a),
+        "by_source": _rows(groups["utm_source"]),
+        "by_medium": _rows(groups["utm_medium"]),
+        "by_campaign": _rows(groups["utm_campaign"]),
+        "definitions": {
+            "activated": _ACTIVATION_PROXY,
+            "paying": "billing_status is one of: " + ", ".join(_PAID),
+            "unknown_bucket": _UNKNOWN,
+        },
+    }

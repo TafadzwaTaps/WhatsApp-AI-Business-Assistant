@@ -294,7 +294,7 @@ def send_welcome_email(
 <hr class="divider"/>
 <p>Your username is <strong style="color:#e8f5e9;">@{username}</strong>.</p>
 <p>Your trial gives you full access for <strong style="color:#22c55e;">30 days</strong>.
-   After that, plans start from <strong style="color:#22c55e;">$5.99/month</strong>.</p>
+   After that, plans start from <strong style="color:#22c55e;">$4.99/month</strong>.</p>
 <p>Questions? <a href="{support_url}" style="color:#22c55e;">hello@wazibothq.com</a></p>
 """
     return _send(
@@ -389,7 +389,7 @@ def send_trial_expiry_warning(
         subject    = f"⚠️ Your WaziBot trial ends tomorrow — don't lose access"
         headline   = "Your trial ends tomorrow"
         cta_text   = "Upgrade Now — Keep Everything →"
-        tone       = "Don't let your AI employee go offline. Upgrade today to keep your orders, customers, and automations running."
+        tone       = "Upgrade today to keep taking new orders and keep your customers and automations running."
     elif days_left <= 3:
         urgency    = "⏳ 3 days left"
         subject    = f"3 days left on your WaziBot trial — keep the momentum going"
@@ -410,7 +410,7 @@ def send_trial_expiry_warning(
 <h1>{headline} for {business_name}</h1>
 <p>{tone}</p>
 <p>
-  Plans start from <strong style="color:#22c55e;">$5.99/month</strong> — less than a cup of coffee a week.
+  Plans start from <strong style="color:#22c55e;">$4.99/month</strong> — less than a cup of coffee a week.
   No setup fees. Cancel anytime.
 </p>
 <p><a href="{pricing_url}" class="btn">{cta_text}</a></p>
@@ -425,8 +425,8 @@ def send_trial_expiry_warning(
 </p>
 <hr class="divider"/>
 <p style="font-size:12px;">
-  If you choose not to upgrade, your account will switch to read-only mode.
-  Your data is safe — you can upgrade at any time to restore full access.<br/><br/>
+  If you choose not to upgrade, new WhatsApp orders and paid features (such as broadcasts and campaigns)
+  are paused shortly after your trial ends. Your data is safe — you can upgrade at any time to restore full access.<br/><br/>
   <a href="{dash_url}" style="color:#22c55e;">Go to your dashboard</a>
 </p>
 """
@@ -442,19 +442,19 @@ def send_trial_expired(
     business_name: str,
 ) -> bool:
     business_name = _h(business_name) if business_name is not None else business_name   # escaped once, at the template boundary
-    """Sent on the day the trial expires — account moves to read-only."""
+    """Sent on the day the trial expires — new orders and paid features pause until upgrade."""
     pricing_url = f"{_BASE_URL}/static/pricing.html"
     body = f"""
 <h1>Your WaziBot trial has ended</h1>
 <p>Your 30-day free trial for <strong>{business_name}</strong> has ended.</p>
-<p>Your account is now in read-only mode — you can still view your dashboard, customers, and orders,
-   but new orders and AI replies are paused until you upgrade.</p>
+<p>You can still sign in and view your dashboard, products, customers, and orders,
+   but new WhatsApp orders and paid features (such as broadcasts and campaigns) are paused until you upgrade.</p>
 <p><strong style="color:#e8f5e9;">All your data is safe.</strong>
    Nothing has been deleted. Upgrading restores full access instantly.</p>
 <p><a href="{pricing_url}" class="btn">Choose a Plan — Restore Access →</a></p>
 <hr class="divider"/>
 <p style="font-size:13px;color:#6b8f71;">
-  Plans start from <strong style="color:#22c55e;">$5.99/month</strong>.
+  Plans start from <strong style="color:#22c55e;">$4.99/month</strong>.
   Cancel anytime. No setup fees.
 </p>
 """
@@ -473,7 +473,7 @@ def send_subscription_confirmed(
     to_email:      str,
     business_name: str,
     plan_name:     str,           # "Starter" | "Growth" | "Enterprise"
-    amount:        str,           # e.g. "$5.99/month"
+    amount:        str,           # e.g. "$4.99/month"
     next_billing:  str,           # e.g. "8 August 2026"
 ) -> bool:
     business_name = _h(business_name) if business_name is not None else business_name   # escaped once, at the template boundary
@@ -586,7 +586,7 @@ def send_payment_failed(
 <hr class="divider"/>
 <p>To update your card: go to your dashboard → <strong>Settings → Payments → Manage Subscription</strong>.</p>
 <p style="font-size:12px;color:#6b8f71;">
-  If payment continues to fail after retries, your account will move to read-only mode.
+  If payment continues to fail after retries, your account will move to the Free plan and paid features will stop.
   Your data will not be deleted.
 </p>
 """
@@ -614,7 +614,7 @@ def send_subscription_cancelled(
 <p>Your <strong>{plan_name}</strong> subscription for <strong>{business_name}</strong>
    has been cancelled.</p>
 <p>You keep full access until <strong style="color:#22c55e;">{access_ends}</strong>.
-   After that, your account moves to read-only mode.</p>
+   After that, your account moves to the Free plan.</p>
 <p>Changed your mind? You can reactivate anytime — all your data will be exactly as you left it.</p>
 <p><a href="{pricing_url}" class="btn-ghost">Reactivate →</a></p>
 <hr class="divider"/>

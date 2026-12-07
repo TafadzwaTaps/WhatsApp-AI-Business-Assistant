@@ -161,6 +161,16 @@ tr:hover td{background:var(--surface2);}
 .tcard{background:var(--surface);border:1px solid var(--border);
        border-radius:16px;padding:24px;transition:border-color .2s;}
 .tcard:hover{border-color:rgba(34,197,94,.3);}
+/* ── Value cards (ENG-REQ-001: product facts, no social proof) ── */
+.value-grid{display:grid;grid-template-columns:repeat(3,1fr);
+            gap:20px;max-width:1100px;margin:0 auto;padding:0 24px 24px;}
+.vcard{background:var(--surface);border:1px solid var(--border);
+       border-radius:16px;padding:24px;transition:border-color .2s;}
+.vcard:hover{border-color:rgba(34,197,94,.3);}
+.vcard h3{font-size:16px;font-weight:800;margin:0 0 8px;}
+.vcard p{font-size:13px;color:var(--text-dim);line-height:1.7;margin:0;}
+.value-note{text-align:center;font-size:13px;color:var(--text-dim);
+            margin:0 auto;padding:0 24px 80px;max-width:1100px;}
 .tquote{font-size:13px;color:var(--text-dim);line-height:1.7;
         margin-bottom:16px;font-style:italic;}
 .tauthor{display:flex;align-items:center;gap:10px;}
@@ -208,10 +218,11 @@ footer{text-align:center;padding:28px;font-family:var(--mono);
        font-size:11px;color:var(--text-dim);border-top:1px solid var(--border);}
 footer a{color:var(--green);}
 
-@media(max-width:1024px){.plans{grid-template-columns:repeat(2,1fr);}.testimonials{grid-template-columns:1fr 1fr;}}
-@media(max-width:640px){nav{padding:12px 16px;}.plans{grid-template-columns:1fr;padding:0 16px 48px;}.testimonials{grid-template-columns:1fr;}.trust{gap:14px;font-size:11px;}}
+@media(max-width:1024px){.plans{grid-template-columns:repeat(2,1fr);}.testimonials{grid-template-columns:1fr 1fr;}.value-grid{grid-template-columns:1fr 1fr;}}
+@media(max-width:640px){nav{padding:12px 16px;}.plans{grid-template-columns:1fr;padding:0 16px 48px;}.testimonials{grid-template-columns:1fr;}.value-grid{grid-template-columns:1fr;padding:0 16px 24px;}.trust{gap:14px;font-size:11px;}}
 </style>
 <script src="/static/cookie-session.js"></script>
+<script src="/static/attribution.js" defer></script>
 </head>
 <body>
 
@@ -280,14 +291,17 @@ footer a{color:var(--green);}
     <div class="features">
       <div class="feat"><span class="ck">✓</span>Shared WhatsApp number</div>
       <div class="feat"><span class="ck">✓</span>AI auto-replies</div>
-      <div class="feat"><span class="ck">✓</span>Up to 20 products</div>
+      <div class="feat"><span class="ck">✓</span>Up to 25 products</div>
       <div class="feat"><span class="ck">✓</span>200 AI messages/day</div>
       <div class="feat"><span class="ck">✓</span>Order tracking</div>
       <div class="feat"><span class="ck">✓</span>Basic dashboard</div>
       <div class="feat"><span class="ck">✓</span>Public store page</div>
+      <div class="feat"><span class="ck">✓</span>Broadcast campaigns</div>
+      <div class="feat"><span class="ck">✓</span>Live inbox &amp; chat</div>
+      <div class="feat"><span class="ck">✓</span>Human handoff</div>
+      <div class="feat"><span class="ck">✓</span>Email support</div>
       <div class="feat cx"><span class="cx">✗</span>Advanced analytics</div>
-      <div class="feat cx"><span class="cx">✗</span>Broadcast campaigns</div>
-      <div class="feat cx"><span class="cx">✗</span>Live inbox &amp; chat</div>
+      <div class="feat cx"><span class="cx">✗</span>Scheduled campaigns</div>
       <div class="feat cx"><span class="cx">✗</span>Dedicated WhatsApp number</div>
     </div>
     <button class="cta cta-outline" onclick="checkout('starter')">Get Started →</button>
@@ -299,7 +313,6 @@ footer a{color:var(--green);}
 
   <!-- Growth -->
   <div class="plan featured">
-    <div class="badge green">Most Popular</div>
     <div class="plan-name">Growth</div>
     <div class="price-row">
       <span class="curr">$</span>
@@ -312,17 +325,16 @@ footer a{color:var(--green);}
     <hr class="div"/>
     <div class="features">
       <div class="feat hi"><span class="ck">✓</span>Dedicated WhatsApp number</div>
-      <div class="feat hi"><span class="ck">✓</span>Unlimited AI conversations</div>
+      <div class="feat hi"><span class="ck">✓</span>Up to 1,000 AI replies a day</div>
       <div class="feat"><span class="ck">✓</span>Unlimited products</div>
-      <div class="feat"><span class="ck">✓</span>Unlimited broadcasts</div>
+      <div class="feat"><span class="ck">✓</span>Broadcast &amp; scheduled campaigns</div>
       <div class="feat"><span class="ck">✓</span>Advanced analytics</div>
       <div class="feat"><span class="ck">✓</span>Customer segmentation</div>
       <div class="feat"><span class="ck">✓</span>Full automation</div>
       <div class="feat"><span class="ck">✓</span>Human handoff</div>
-      <div class="feat"><span class="ck">✓</span>Multiple staff members</div>
       <div class="feat"><span class="ck">✓</span>QR analytics</div>
       <div class="feat"><span class="ck">✓</span>Marketing campaigns</div>
-      <div class="feat hi"><span class="ck">✓</span>Priority support</div>
+      <div class="feat"><span class="ck">✓</span>Email support</div>
     </div>
     <button class="cta cta-green" onclick="checkout('growth')">Start Growth →</button>
     <div class="save-line" id="save-growth"></div>
@@ -342,14 +354,10 @@ footer a{color:var(--green);}
     <div class="features">
       <div class="feat hi"><span class="ck">✓</span>Multiple WhatsApp numbers</div>
       <div class="feat"><span class="ck">✓</span>Everything in Growth</div>
-      <div class="feat hi"><span class="ck">✓</span>Unlimited staff</div>
-      <div class="feat"><span class="ck">✓</span>White-label deployment</div>
-      <div class="feat"><span class="ck">✓</span>API access</div>
-      <div class="feat"><span class="ck">✓</span>Dedicated infrastructure</div>
-      <div class="feat"><span class="ck">✓</span>SLA guarantee</div>
+      <div class="feat hi"><span class="ck">✓</span>Custom setup and volume pricing: contact us</div>
       <div class="feat"><span class="ck">✓</span>Custom integrations</div>
       <div class="feat"><span class="ck">✓</span>Dedicated onboarding</div>
-      <div class="feat hi"><span class="ck">✓</span>Account manager</div>
+      <div class="feat"><span class="ck">✓</span>Email support</div>
     </div>
     <a href="mailto:hello@wazibothq.com?subject=Enterprise+Inquiry" class="cta cta-outline">Contact Sales →</a>
     <div class="save-line" style="color:var(--text-dim);">For agencies &amp; high-volume businesses</div>
@@ -380,60 +388,46 @@ footer a{color:var(--green);}
     </thead>
     <tbody>
       <tr><td>WhatsApp number</td><td>Shared</td><td>Shared</td><td class="col-featured tc">Dedicated</td><td class="tc">Multiple</td></tr>
-      <tr><td>AI conversations</td><td class="tc">Unlimited</td><td class="t-lim">500/month</td><td class="col-featured tc">Unlimited</td><td class="tc">Unlimited</td></tr>
-      <tr><td>Products</td><td class="tc">Unlimited</td><td class="t-lim">100</td><td class="col-featured tc">Unlimited</td><td class="tc">Unlimited</td></tr>
-      <tr><td>Broadcast campaigns</td><td class="tc">✓</td><td class="tx">✗</td><td class="col-featured tc">Unlimited</td><td class="tc">Unlimited</td></tr>
+      <tr><td>AI replies</td><td class="tc">Full access</td><td class="t-lim">200/day</td><td class="col-featured tc">Up to 1,000/day</td><td class="tc">Custom</td></tr>
+      <tr><td>Products</td><td class="tc">Unlimited</td><td class="t-lim">25</td><td class="col-featured tc">Unlimited</td><td class="tc">Unlimited</td></tr>
+      <tr><td>Broadcast campaigns</td><td class="tc">✓</td><td class="tc">✓</td><td class="col-featured tc">✓</td><td class="tc">✓</td></tr>
+      <tr><td>Scheduled campaigns</td><td class="tc">✓</td><td class="tx">✗</td><td class="col-featured tc">✓</td><td class="tc">✓</td></tr>
       <tr><td>Live inbox &amp; chat</td><td class="tc">✓</td><td class="tc">✓</td><td class="col-featured tc">✓</td><td class="tc">✓</td></tr>
       <tr><td>Analytics</td><td class="tc">Full</td><td>Basic</td><td class="col-featured tc">Advanced</td><td class="tc">Advanced</td></tr>
-      <tr><td>Human handoff</td><td class="tc">✓</td><td class="tx">✗</td><td class="col-featured tc">✓</td><td class="tc">✓</td></tr>
-      <tr><td>Staff members</td><td class="tc">✓</td><td>1</td><td class="col-featured tc">Multiple</td><td class="tc">Unlimited</td></tr>
+      <tr><td>Human handoff</td><td class="tc">✓</td><td class="tc">✓</td><td class="col-featured tc">✓</td><td class="tc">✓</td></tr>
       <tr><td>QR analytics</td><td class="tc">✓</td><td class="tx">✗</td><td class="col-featured tc">✓</td><td class="tc">✓</td></tr>
       <tr><td>Storefront website</td><td class="tc">✓</td><td class="tc">✓</td><td class="col-featured tc">✓</td><td class="tc">✓</td></tr>
       <tr><td>Stripe payments</td><td class="tc">✓</td><td class="tc">✓</td><td class="col-featured tc">✓</td><td class="tc">✓</td></tr>
-      <tr><td>API access</td><td class="tx">✗</td><td class="tx">✗</td><td class="col-featured tx">✗</td><td class="tc">✓</td></tr>
-      <tr><td>White-label</td><td class="tx">✗</td><td class="tx">✗</td><td class="col-featured tx">✗</td><td class="tc">✓</td></tr>
-      <tr><td>SLA guarantee</td><td class="tx">✗</td><td class="tx">✗</td><td class="col-featured tx">✗</td><td class="tc">✓</td></tr>
-      <tr><td>Support</td><td>Community</td><td>Community</td><td class="col-featured tc">Priority</td><td class="tc">Dedicated + Account Manager</td></tr>
+      <tr><td>Support</td><td>Email support</td><td>Email support</td><td class="col-featured tc">Email support</td><td class="tc">Email support</td></tr>
     </tbody>
   </table>
 </div>
 
-<!-- Testimonials -->
-<div style="text-align:center;margin-bottom:32px;font-size:clamp(20px,3vw,28px);font-weight:800;">
-  Trusted by businesses everywhere
-</div>
-<div class="testimonials">
-  <div class="tcard">
-    <div class="tstars">★★★★★</div>
-    <div class="tquote">"WaziBot completely transformed how I run my food business. Orders come in automatically while I focus on cooking. The QR code alone tripled my walk-in customers."</div>
-    <div class="tauthor">
-      <div class="tavatar">T</div>
-      <div><div class="tname">Tapera M.</div><div class="trole">Flavoury Foods · Zimbabwe</div></div>
+<!-- What WaziBot does (product facts only, replaces placeholder testimonials, ENG-REQ-001) -->
+<section aria-labelledby="value-title">
+  <h2 class="section-title" id="value-title">What WaziBot does for your business</h2>
+  <div class="value-grid">
+    <div class="vcard">
+      <h3>Answers customers on WhatsApp</h3>
+      <p>Replies to questions about your products, prices and availability using your own catalogue, so you can step in only when needed.</p>
+    </div>
+    <div class="vcard">
+      <h3>Takes orders and bookings</h3>
+      <p>Customers order or book in the chat. Orders and bookings land in your dashboard with their status, ready to fulfil.</p>
+    </div>
+    <div class="vcard">
+      <h3>Runs from one dashboard</h3>
+      <p>Products, stock, customers and conversations in one place, with a live inbox when you want to reply yourself.</p>
     </div>
   </div>
-  <div class="tcard">
-    <div class="tstars">★★★★★</div>
-    <div class="tquote">"I was skeptical at first, but the 30-day trial convinced me instantly. My customers love ordering on WhatsApp. Setup took less than 10 minutes."</div>
-    <div class="tauthor">
-      <div class="tavatar">A</div>
-      <div><div class="tname">Amara K.</div><div class="trole">Fashion Boutique · Kenya</div></div>
-    </div>
-  </div>
-  <div class="tcard">
-    <div class="tstars">★★★★★</div>
-    <div class="tquote">"The Growth plan is worth every cent. Broadcast campaigns alone have grown my repeat business by 40%. The analytics help me understand what my customers actually want."</div>
-    <div class="tauthor">
-      <div class="tavatar">S</div>
-      <div><div class="tname">Sarah P.</div><div class="trole">Bakery &amp; Catering · Nigeria</div></div>
-    </div>
-  </div>
-</div>
+  <p class="value-note">WaziBot is new and built in public by its founder. Try it free for 30 days, no card needed.</p>
+</section>
 
 <!-- FAQ -->
 <div class="faq-wrap">
   <h2 class="section-title">Frequently asked questions</h2>
   <div class="faq-item"><div class="faq-q" onclick="toggleFaq(this)"><span>Do I need a credit card to start?</span><span class="faq-arrow">›</span></div><div class="faq-a">No. Your 30-day free trial requires zero payment details. You only need to enter payment information when you choose to upgrade to a paid plan.</div></div>
-  <div class="faq-item"><div class="faq-q" onclick="toggleFaq(this)"><span>What happens when my trial ends?</span><span class="faq-arrow">›</span></div><div class="faq-a">Your account becomes read-only. All your data — products, customers, orders, conversations — is safely preserved. You can upgrade at any time to restore full access.</div></div>
+  <div class="faq-item"><div class="faq-q" onclick="toggleFaq(this)"><span>What happens when my trial ends?</span><span class="faq-arrow">›</span></div><div class="faq-a">When your trial ends, your products, customers and orders stay saved. Choose a plan to keep your WhatsApp assistant taking new orders.</div></div>
   <div class="faq-item"><div class="faq-q" onclick="toggleFaq(this)"><span>Why are prices different in my country?</span><span class="faq-arrow">›</span></div><div class="faq-a">Plans and features are identical everywhere. Prices are set and charged in US dollars (USD), and the price shown above is the price for your region. Where we can, we also show an approximate amount in your local currency; that is an estimate only, because your bank or card issuer applies its own exchange rate.</div></div>
   <div class="faq-item"><div class="faq-q" onclick="toggleFaq(this)"><span>Can I switch between plans?</span><span class="faq-arrow">›</span></div><div class="faq-a">Yes. Upgrade or downgrade anytime from Settings → Payments. Upgrades are instant. Downgrades take effect at the end of your current billing period.</div></div>
   <div class="faq-item"><div class="faq-q" onclick="toggleFaq(this)"><span>Can I cancel anytime?</span><span class="faq-arrow">›</span></div><div class="faq-a">Yes. Cancel from Settings → Payments → Manage Subscription. You keep access until the end of your billing period. No cancellation fees, ever.</div></div>
@@ -455,12 +449,12 @@ footer a{color:var(--green);}
 <!-- CTA banner -->
 <div class="cta-banner">
   <h2>Ready to automate your WhatsApp business?</h2>
-  <p>Join thousands of businesses already using WaziBot. Start your 30-day free trial — no card needed.</p>
+  <p>Set up your WhatsApp assistant today. Start your 30-day free trial — no card needed.</p>
   <a href="/signup" class="cta-big">Start free trial →</a>
 </div>
 
 <footer>
-  &copy; 2025 WaziBot · <a href="/static/privacy.html">Privacy</a> · <a href="/static/terms.html">Terms</a> · <a href="mailto:hello@wazibothq.com">hello@wazibothq.com</a>
+  &copy; 2026 WaziBot · <a href="/static/privacy.html">Privacy</a> · <a href="/static/terms.html">Terms</a> · <a href="mailto:hello@wazibothq.com">hello@wazibothq.com</a>
 </footer>
 
 <script>
