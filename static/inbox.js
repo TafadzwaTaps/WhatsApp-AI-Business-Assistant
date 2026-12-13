@@ -1408,7 +1408,7 @@ async function checkPaymentVerification(phone) {
   const method = (order.payment_method || 'payment').replace(/_/g,' ').replace(/\b\w/g, c => c.toUpperCase());
   const proof  = (order.payment_reference || '').split('|').slice(1).join('|').trim(); // "ORDER-44 | Txn/Proof: ..." → the proof part
   banner.innerHTML = `
-    <span>🔍 <strong>ORDER-${order.id}</strong> — ${escHtml(method)} payment proof submitted${proof ? `: <em>${escHtml(proof)}</em>` : ' (image)'}. Please verify before confirming.</span>
+    <span>🔍 <strong>ORDER-${escHtml(order.id)}</strong> — ${escHtml(method)} payment proof submitted${proof ? `: <em>${escHtml(proof)}</em>` : ' (image)'}. Please verify before confirming.</span>
     <button class="btn btn-ghost" style="font-size:11px;padding:4px 10px;white-space:nowrap;" onclick="verifyAndMarkPaid()">✅ Verify &amp; Mark Paid</button>
   `;
   banner.dataset.orderId = order.id;

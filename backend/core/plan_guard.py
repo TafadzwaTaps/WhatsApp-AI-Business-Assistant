@@ -95,46 +95,98 @@ def _past_due_grace_expired(payment_failed_at) -> bool:
         return False
 
 
+# Last successfully-read plan per business (P0 fail-closed work). It is consulted
+# ONLY when a fresh read fails, so a transient DB/network error never makes a
+# legitimate paying business look like FREE. Bounded: a snapshot older than
+# PLAN_GUARD_STALE_MAX_SECONDS (default 1h) is not trusted. It is never written
+# back to the database and never produces a 'cancelled'/'expired' state.
+_LAST_GOOD_PLAN: dict = {}
+_LAST_GOOD_MAX = 2000
+
+
+def _stale_max_seconds() -> float:
+    import os
+    try:
+        return max(0.0, float(os.getenv("PLAN_GUARD_STALE_MAX_SECONDS", "3600")))
+    except ValueError:
+        return 3600.0
+
+
+def _read_plan_row(business_id: int) -> dict:
+    """One read of the business plan row. RAISES on any DB failure."""
+    from core.db import supabase
+    try:
+        res = (
+            supabase.table("businesses")
+            .select("subscription_tier, billing_status, trial_ends_at, trial_started_at, payment_failed_at")
+            .eq("id", business_id)
+            .limit(1)
+            .execute()
+        )
+    except Exception:
+        # billing_lifecycle_hardening.sql not applied yet → legacy columns only
+        res = (
+            supabase.table("businesses")
+            .select("subscription_tier, billing_status, trial_ends_at, trial_started_at")
+            .eq("id", business_id)
+            .limit(1)
+            .execute()
+        )
+    return (res.data or [{}])[0]
+
+
 def _get_business_plan(business_id: int) -> dict:
     """
     Fetch subscription info for a business from Supabase.
     Returns a dict with: tier, billing_status, trial_ends_at
-    Falls back to FREE on any DB error.
+
+    Failure behaviour (fail-closed, never downgrade a payer):
+      * one bounded retry on a read error;
+      * then the last-known-good snapshot (<= PLAN_GUARD_STALE_MAX_SECONDS old);
+      * otherwise a FREE-entitlement result flagged ``lookup_failed=True`` so
+        callers can degrade safely (deterministic path / retryable 503) instead
+        of granting premium features. Nothing is ever written to the database.
     """
-    try:
-        from core.db import supabase
+    import time as _t
+    row = None
+    last_exc = None
+    for _attempt in (1, 2):
         try:
-            res = (
-                supabase.table("businesses")
-                .select("subscription_tier, billing_status, trial_ends_at, trial_started_at, payment_failed_at")
-                .eq("id", business_id)
-                .limit(1)
-                .execute()
-            )
-        except Exception:
-            # billing_lifecycle_hardening.sql not applied yet → legacy columns only
-            res = (
-                supabase.table("businesses")
-                .select("subscription_tier, billing_status, trial_ends_at, trial_started_at")
-                .eq("id", business_id)
-                .limit(1)
-                .execute()
-            )
-        row = (res.data or [{}])[0]
-        status = (row.get("billing_status") or "free").lower()
-        if status == "past_due" and _past_due_grace_expired(row.get("payment_failed_at")):
-            # Payment failed and the grace window has passed: entitlements lapse.
-            # "unpaid" is the real Stripe status for exhausted retries.
-            status = "unpaid"
-        return {
-            "tier":             (row.get("subscription_tier") or "free").lower(),
-            "billing_status":   status,
-            "trial_ends_at":    row.get("trial_ends_at"),
-            "trial_started_at": row.get("trial_started_at"),
-        }
-    except Exception as exc:
-        log.warning("plan_guard: DB error fetching plan for biz %s: %s", business_id, exc)
-        return {"tier": "free", "billing_status": "free", "trial_ends_at": None}
+            row = _read_plan_row(business_id)
+            break
+        except Exception as exc:
+            last_exc = exc
+    if row is None:
+        hit = _LAST_GOOD_PLAN.get(business_id)
+        if hit and (_t.monotonic() - hit[0]) <= _stale_max_seconds():
+            log.warning("plan_guard: DB error for biz %s (%s) — using last-known-good plan",
+                        business_id, type(last_exc).__name__)
+            snap = dict(hit[1], stale=True)
+            if snap["billing_status"] == "past_due" and _past_due_grace_expired(snap.get("payment_failed_at")):
+                snap["billing_status"] = "unpaid"   # grace keeps running on a stale snapshot
+            return snap
+        log.warning("plan_guard: DB error fetching plan for biz %s: %s — no usable snapshot, "
+                    "premium entitlements withheld", business_id, type(last_exc).__name__)
+        return {"tier": "free", "billing_status": "free", "trial_ends_at": None,
+                "lookup_failed": True}
+
+    status = (row.get("billing_status") or "free").lower()
+    if status == "past_due" and _past_due_grace_expired(row.get("payment_failed_at")):
+        # Payment failed and the grace window has passed: entitlements lapse.
+        # "unpaid" is the real Stripe status for exhausted retries.
+        status = "unpaid"
+    info = {
+        "tier":             (row.get("subscription_tier") or "free").lower(),
+        "billing_status":   status,
+        "trial_ends_at":    row.get("trial_ends_at"),
+        "trial_started_at": row.get("trial_started_at"),
+    }
+    if len(_LAST_GOOD_PLAN) >= _LAST_GOOD_MAX:
+        _LAST_GOOD_PLAN.clear()
+    # Store the RAW row status (not the derived 'unpaid') so grace keeps being re-evaluated.
+    _LAST_GOOD_PLAN[business_id] = (_t.monotonic(), dict(info, billing_status=(row.get("billing_status") or "free").lower(),
+                                                        payment_failed_at=row.get("payment_failed_at")))
+    return info
 
 
 
@@ -333,6 +385,18 @@ def require_plan(minimum_tier: str):
             plan_info["trial_ends_at"],
         )
 
+        if plan_info.get("lookup_failed") and minimum_upper != "FREE":
+            # Plan could not be verified (and no recent snapshot): do NOT grant a
+            # premium route, and do not claim the user is on a lower plan either.
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "error":   "plan_check_unavailable",
+                    "message": "We could not verify your plan right now. Please try again in a moment.",
+                },
+                headers={"Retry-After": "5"},
+            )
+
         if not _meets_plan(effective_tier, minimum_upper):
             required_label = _PLAN_LABELS.get(minimum_upper, minimum_upper)
             current_label  = _PLAN_LABELS.get(effective_tier, effective_tier)
@@ -439,7 +503,7 @@ def get_product_limit(business_id: int) -> int | None:
     """
     Return the product count limit for this business's current plan.
     None means unlimited.
-    Fails safely — returns None (unlimited) on any error.
+    Fails CLOSED — on any error returns the lowest-tier (FREE) limit, never unlimited.
     """
     try:
         plan_info = _get_business_plan(business_id)
@@ -448,10 +512,10 @@ def get_product_limit(business_id: int) -> int | None:
             plan_info["billing_status"],
             plan_info["trial_ends_at"],
         )
-        return PLAN_PRODUCT_LIMITS.get(effective, 10)
+        return PLAN_PRODUCT_LIMITS.get(effective, PLAN_PRODUCT_LIMITS["FREE"])
     except Exception as exc:
-        log.warning("get_product_limit: error for biz %s: %s — allowing", business_id, exc)
-        return None   # fail open: don't block on plan check errors
+        log.warning("get_product_limit: error for biz %s: %s — lowest-tier limit applied", business_id, exc)
+        return PLAN_PRODUCT_LIMITS["FREE"]
 
 
 def check_product_limit(business_id: int) -> dict | None:
@@ -467,6 +531,14 @@ def check_product_limit(business_id: int) -> dict | None:
     """
     # Trial bypass: active trials have unlimited products
     plan_info = _get_business_plan(business_id)
+    if plan_info.get("lookup_failed"):
+        # Fail closed: plan unverifiable → refuse the create (the owner can retry);
+        # existing products and PATCH/DELETE are never affected.
+        return {
+            "error":       "plan_check_unavailable",
+            "message":     "We could not verify your plan limit right now. Please try again in a moment.",
+            "upgrade_url": "/pricing",
+        }
     if is_trial_active(plan_info):
         return None   # trial active — no product limit
 
@@ -487,8 +559,13 @@ def check_product_limit(business_id: int) -> dict | None:
         )
         current_count = len(res.data or [])
     except Exception as exc:
-        log.warning("check_product_limit: count query failed for biz %s: %s — allowing", business_id, exc)
-        return None   # fail open
+        log.warning("check_product_limit: count query failed for biz %s: %s — refusing create (fail closed)",
+                    business_id, type(exc).__name__)
+        return {
+            "error":       "plan_check_unavailable",
+            "message":     "We could not verify your plan limit right now. Please try again in a moment.",
+            "upgrade_url": "/pricing",
+        }
 
     if current_count >= limit:
         plan_info = _get_business_plan(business_id)
@@ -533,19 +610,18 @@ PLAN_AI_REQUEST_LIMITS: dict[str, int | None] = {
 def get_ai_daily_limit(business_id: int) -> int | None:
     """
     Return the daily LLM-request cap for this business's current plan.
-    None means unlimited. Fails safely — returns None (unlimited) on any
-    error, the same "never block on a plan-lookup error" behavior as
-    get_product_limit().
+    None means unlimited. Fails CLOSED — on any error (or an unverifiable plan)
+    returns the lowest-tier cap, never unlimited.
     """
     try:
         plan_info = _get_business_plan(business_id)
         effective = _normalise_tier(
             plan_info["tier"], plan_info["billing_status"], plan_info["trial_ends_at"],
         )
-        return PLAN_AI_REQUEST_LIMITS.get(effective, 50)
+        return PLAN_AI_REQUEST_LIMITS.get(effective, PLAN_AI_REQUEST_LIMITS["FREE"])
     except Exception as exc:
-        log.warning("get_ai_daily_limit: error for biz %s: %s — allowing", business_id, exc)
-        return None   # fail open: don't block on plan check errors
+        log.warning("get_ai_daily_limit: error for biz %s: %s — lowest-tier cap applied", business_id, exc)
+        return PLAN_AI_REQUEST_LIMITS["FREE"]
 
 
 def check_ai_usage_limit(business_id: int) -> dict | None:
@@ -557,21 +633,34 @@ def check_ai_usage_limit(business_id: int) -> dict | None:
     can skip the LLM call and use the deterministic fallback instead:
         {"error": "ai_quota", "message": "...", "limit": N, "current": N}
 
-    Fails OPEN on any error (unreadable usage log, DB outage, plan lookup
-    failure) — an observability/tracking problem must never turn into a
-    customer-facing outage; it just means this request isn't capped this
-    time.
+    Fails CLOSED (P0): if the usage count cannot be read, or the plan cannot
+    be verified and the lowest-tier cap applies, a degraded dict
+    ({"error": "ai_quota", "degraded": True}) is returned so the caller skips the
+    paid LLM call and uses the deterministic rule-based path. The customer-facing
+    conversation, order and payment flow is NOT blocked by this — only the LLM
+    call is skipped (see services/ai_usage_tracker.should_call_llm).
     """
+    if automation_restricted(business_id):     # flag off: always False, no read
+        return {"error": "ai_quota", "restricted": True,
+                "message": "AI replies are paused for this account.", "limit": 0, "current": None}
+
     limit = get_ai_daily_limit(business_id)
     if limit is None:
-        return None   # unlimited plan, or a lookup error — no check needed
+        return None   # genuinely unlimited (verified PRO / active trial) — no check needed
 
     try:
         from crud.ai_usage import count_recent_ai_requests
         current_count = count_recent_ai_requests(business_id, hours=24.0)
     except Exception as exc:
-        log.warning("check_ai_usage_limit: usage count failed for biz %s: %s — allowing", business_id, exc)
-        return None   # fail open
+        log.warning("check_ai_usage_limit: usage count failed for biz %s: %s — LLM skipped (fail closed)",
+                    business_id, type(exc).__name__)
+        return {
+            "error":    "ai_quota",
+            "degraded": True,
+            "message":  "AI usage could not be verified; using the standard automated flow.",
+            "limit":    limit,
+            "current":  None,
+        }
 
     if current_count >= limit:
         log.info("AI_QUOTA: biz=%s limit=%d current=%d", business_id, limit, current_count)
@@ -633,6 +722,30 @@ def get_trial_status_response(business_id: int) -> dict:
 GRACE_PERIOD_HOURS = 24
 
 
+def _lapsed_restriction_enabled() -> bool:
+    import os
+    return os.getenv("BILLING_RESTRICT_LAPSED_SUBSCRIPTIONS", "0").strip().lower() in ("1", "true", "yes", "on")
+
+
+# Sent to END CUSTOMERS when a business is restricted. Reveals nothing about billing.
+CUSTOMER_PAUSE_MESSAGE = ("Sorry, this business can't take new orders right now. "
+                          "Please contact them directly.")
+
+
+def automation_restricted(business_id: int) -> bool:
+    """True only when BILLING_RESTRICT_LAPSED_SUBSCRIPTIONS is on AND the business is restricted
+    (expired trial past grace, or cancelled / unpaid / paused). With the flag off this performs
+    no database read and always returns False, so callers behave exactly as before. Errors and
+    unverifiable plans return False (an outage must not turn customers away)."""
+    if not _lapsed_restriction_enabled():
+        return False
+    try:
+        return bool(get_access_status(business_id).get("restricted"))
+    except Exception as exc:
+        log.warning("automation_restricted: check failed biz=%s: %s", business_id, type(exc).__name__)
+        return False
+
+
 def get_access_status(business_id: int) -> dict:
     """
     Compute the business's current access level, including the post-trial
@@ -651,6 +764,26 @@ def get_access_status(business_id: int) -> dict:
     """
     plan_info = _get_business_plan(business_id)
     status    = (plan_info.get("billing_status") or "").lower()
+
+    if plan_info.get("lookup_failed"):
+        # Plan unverifiable and no snapshot: never turn an infrastructure error into a
+        # customer-facing "business is not accepting orders". The costly premium path
+        # (LLM calls) fails closed separately in check_ai_usage_limit().
+        return {
+            "restricted": False, "grace_active": False, "grace_hours_left": 0.0,
+            "paid": False, "trial_expired": False, "lookup_failed": True,
+        }
+
+    # Optional (default OFF): a lapsed paid subscription (Stripe cancelled / unpaid —
+    # incl. past_due beyond BILLING_PAST_DUE_GRACE_DAYS — / paused) pauses premium
+    # automation exactly like an expired trial. Off by default because it changes what
+    # end-customers of legacy 'cancelled' tenants see; enable with
+    # BILLING_RESTRICT_LAPSED_SUBSCRIPTIONS=1 after founder sign-off.
+    if status in _NON_ENTITLED_STATUSES and _lapsed_restriction_enabled():
+        return {
+            "restricted": True, "grace_active": False, "grace_hours_left": 0.0,
+            "paid": False, "trial_expired": False, "lapsed": True,
+        }
 
     # Paid/active accounts are never restricted, regardless of trial dates.
     if status in ("active", "paid"):
@@ -728,6 +861,9 @@ def require_not_restricted():
                 detail={
                     "error":   "trial_restricted",
                     "message": (
+                        "Your subscription is not active. "
+                        "Update your billing to restore access to this feature."
+                    ) if access.get("lapsed") else (
                         "Your free trial has ended and the grace period has passed. "
                         "Upgrade to restore access to this feature."
                     ),

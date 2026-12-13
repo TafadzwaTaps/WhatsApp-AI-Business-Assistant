@@ -20,6 +20,7 @@ from core.auth import (
     decode_token, revoke_token, is_token_revoked,
     get_current_user, require_superadmin, require_business,
     SUPER_ADMIN_USERNAME, SUPER_ADMIN_PASSWORD, SUPER_ADMIN_LOGIN_DISABLED,
+    is_legacy_plaintext_match, legacy_plaintext_allowed,
 )
 from services.security import (
     check as _rate_check,
@@ -136,6 +137,24 @@ class SignupRequest(BaseModel):
         return v
 
 
+def _email_in_use(email: str) -> bool:
+    """True if a business already has this email (case-insensitive). A failed lookup is
+    non-fatal and counts as not in use (existing behaviour)."""
+    try:
+        from core.db import supabase as _sdb
+        res = (
+            _sdb.table("businesses")
+            .select("id, owner_email")
+            .ilike("owner_email", _like_literal(email))
+            .limit(10)
+            .execute()
+        )
+        return any((r.get("owner_email") or "").strip().lower() == email for r in (res.data or []))
+    except Exception as exc:
+        log.warning("signup: email uniqueness check failed (non-fatal): %s", exc)
+        return False
+
+
 @router.post("/auth/signup")
 def signup(data: SignupRequest, request: Request, response: Response = None):
     # SuperAdmin 2.0 emergency control — checked before any other work
@@ -177,27 +196,12 @@ def signup(data: SignupRequest, request: Request, response: Response = None):
 
     # Email uniqueness — one account per email address
     _signup_email = (data.email or "").strip().lower()
-    if _signup_email:
-        try:
-            from core.db import supabase as _sdb
-            _ec = (
-                _sdb.table("businesses")
-                .select("id, owner_email")
-                .ilike("owner_email", _like_literal(_signup_email))
-                .limit(10)
-                .execute()
-            )
-            if any((r.get("owner_email") or "").strip().lower() == _signup_email
-                   for r in (_ec.data or [])):
-                raise HTTPException(
-                    400,
-                    "An account with that email address already exists. "
-                    "Please log in or use a different email."
-                )
-        except HTTPException:
-            raise
-        except Exception as _ee:
-            log.warning("signup: email uniqueness check failed (non-fatal): %s", _ee)
+    if _signup_email and _email_in_use(_signup_email):
+        raise HTTPException(
+            400,
+            "An account with that email address already exists. "
+            "Please log in or use a different email."
+        )
 
     phone_id = data.whatsapp_phone_id.strip() or None
     if phone_id and crud.get_business_by_phone_id(phone_id):
@@ -229,7 +233,16 @@ def signup(data: SignupRequest, request: Request, response: Response = None):
         with _USERNAME_LOCK:
             if crud.get_business_by_username(data.username):
                 raise HTTPException(400, "Username already taken. Please choose a different username.")
+            # Re-checked under the lock: two concurrent signups can both pass the checks above.
+            if phone_id and crud.get_business_by_phone_id(phone_id):
+                raise HTTPException(400, "That WhatsApp Phone Number ID is already registered.")
+            if _signup_email and _email_in_use(_signup_email):
+                raise HTTPException(400, "An account with that email already exists.")
             biz = crud.create_business(_Payload())
+            # TRIAL_REUSE_CHECK (default off): a reused identity gets an account but no new trial.
+            from billing import trial_policy
+            _trial_withheld = trial_policy.apply_at_signup(
+                biz["id"], _signup_email, phone_id, _Payload.contact_phone)
     except HTTPException:
         raise
     except Exception as _dbe:
@@ -314,6 +327,7 @@ def signup(data: SignupRequest, request: Request, response: Response = None):
             "selected_tier":  _tier or None,
             "billing_period": _billing_period if _tier else None,
             "email_verification_required": _verification_pending,
+            **({"trial_granted": False} if _trial_withheld else {}),
         },
         sub=biz["owner_username"], role="business", business_id=biz["id"])
 
@@ -408,6 +422,15 @@ def login(data: LoginRequest, request: Request, response: Response = None):
             log.warning("login: email lookup failed: %s", exc)
     if not biz:
         _dummy_verify(data.password)      # same bcrypt cost as a wrong password: no timing oracle
+    if (biz and not legacy_plaintext_allowed()
+            and is_legacy_plaintext_match(data.password, biz.get("owner_password") or "")):
+        # Correct password, but it is still stored as plaintext and plaintext logins are switched off.
+        # Not counted as a failed attempt; the owner must set a new password through the reset flow.
+        emit_security_event("login_failed", request=request,
+                            username=biz.get("owner_username"), business_id=biz.get("id"),
+                            rule="legacy_plaintext_disabled", severity="medium")
+        raise HTTPException(401, "Your account needs a password reset before you can sign in. "
+                                 "Please use 'Forgot password' to set a new password.")
     if not biz or not verify_password(data.password, biz["owner_password"]):
         # The typed name is only stored when it matches an account: people do type passwords there.
         emit_security_event("login_failed", request=request,
@@ -428,7 +451,10 @@ def login(data: LoginRequest, request: Request, response: Response = None):
         try:
             crud.update_business(biz["id"], {"owner_password": hash_password(data.password)})
             log.info("login: upgraded legacy plaintext password to bcrypt  business_id=%s", biz["id"])
+            emit_security_event("admin_action", request=request, username=biz.get("owner_username"),
+                                business_id=biz.get("id"), rule="legacy_password_upgraded_to_bcrypt", severity="info")
         except Exception as _swallowed_exc:
+            log.warning("login: legacy plaintext upgrade FAILED  business_id=%s  err=%s", biz.get("id"), type(_swallowed_exc).__name__)
             from core.safelog import swallow as _swallow; _swallow(__name__, _swallowed_exc)
 
     clear_failed_logins(ip, username)

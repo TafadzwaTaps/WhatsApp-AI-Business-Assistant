@@ -20,38 +20,49 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-SECRET_KEY  = os.getenv("SECRET_KEY", "change_this_in_production_use_env_file")
-_WEAK_KEYS = {"change_this_in_production_use_env_file", "secret", "dev", "", "mysecret"}
-if SECRET_KEY in _WEAK_KEYS:
-    # Fixed: previously this only logged a warning and then CONTINUED using
-    # the known, hardcoded default — meaning every JWT this server issues
-    # would be signed with a secret visible in the source code, letting
-    # anyone forge a valid token for any business. A warning that doesn't
-    # change behavior doesn't close the hole.
-    #
-    # Generating a random secret here instead means the hole is closed
-    # immediately: no one can forge tokens without knowing this process's
-    # in-memory secret, which was never written anywhere. The real cost is
-    # that every restart/redeploy invalidates all existing sessions (forces
-    # re-login) until SECRET_KEY is actually set in Render — a meaningful
-    # but bounded inconvenience, not a security hole, and a strong signal
-    # to actually go fix the env var.
-    import secrets as _secrets
-    SECRET_KEY = _secrets.token_hex(32)
-    import logging as _kal; _kal.getLogger("wazibot.security").critical(
-        "🚨 SECRET_KEY is unset or uses an insecure default value — generated "
-        "a random one for this process instead of using the known default. "
-        "ALL SESSIONS WILL BE INVALIDATED ON EVERY RESTART until you set a "
-        "real SECRET_KEY in Render env vars. "
-        "Generate: python -c \"import secrets; print(secrets.token_hex(32))\""
-    )
-elif len(SECRET_KEY) < 32:
-    # Phase 4: WARNING ONLY. Replacing a short key would invalidate every existing session at the
-    # next deploy, so the key is kept; set a 32+ character value (python -c "import secrets;
-    # print(secrets.token_hex(32))") in Render at a time when a forced re-login is acceptable.
-    import logging as _kal2; _kal2.getLogger("wazibot.security").warning(
-        "SECRET_KEY is only %d characters; use at least 32 random characters. Rotating it logs "
-        "everyone out once, so schedule it.", len(SECRET_KEY))
+_DEFAULT_SECRET = "change_this_in_production_use_env_file"
+SECRET_KEY  = os.getenv("SECRET_KEY", _DEFAULT_SECRET)
+_WEAK_KEYS = {_DEFAULT_SECRET, "secret", "dev", "", "mysecret"}
+MIN_SECRET_KEY_LENGTH = 32
+
+
+def is_production_env() -> bool:
+    """Same convention as main.py / chat_routes.py (RENDER is set on Render). APP_ENV or ENVIRONMENT
+    set to 'production'/'prod' also counts, so a non-Render host can opt in explicitly."""
+    if os.getenv("RENDER"):
+        return True
+    return any((os.getenv(k) or "").strip().lower() in ("production", "prod") for k in ("APP_ENV", "ENVIRONMENT"))
+
+
+class InsecureConfigurationError(RuntimeError):
+    """Raised at import time in production when SECRET_KEY is missing, weak or too short."""
+
+
+def _resolve_secret_key(raw: str, production: bool) -> str:
+    """Production: a missing, known-weak or short (<32 chars) key refuses to start (never echoes the
+    value). Dev/test: unchanged behaviour (random per-process key for a missing/weak one, warning for
+    a short one) so the module stays importable and configurable."""
+    import logging as _kal
+    _log = _kal.getLogger("wazibot.security")
+    weak = raw.strip() in _WEAK_KEYS
+    if production and (weak or len(raw) < MIN_SECRET_KEY_LENGTH):
+        problem = "missing or a known insecure default" if weak else "shorter than %d characters" % MIN_SECRET_KEY_LENGTH
+        raise InsecureConfigurationError(
+            "SECRET_KEY is %s. Refusing to start in production. Set SECRET_KEY to at least %d random "
+            "characters in the hosting environment variables (generate one with: python -c "
+            "\"import secrets; print(secrets.token_hex(32))\")." % (problem, MIN_SECRET_KEY_LENGTH))
+    if weak:
+        # Dev/test only: a random in-memory key (never the source-visible default). Sessions reset on restart.
+        _log.critical("SECRET_KEY is unset or an insecure default - using a random per-process key "
+                      "(dev/test only; production refuses to start).")
+        return secrets.token_hex(32)
+    if len(raw) < MIN_SECRET_KEY_LENGTH:
+        _log.warning("SECRET_KEY is only %d characters; use at least %d random characters.",
+                     len(raw), MIN_SECRET_KEY_LENGTH)
+    return raw
+
+
+SECRET_KEY = _resolve_secret_key(SECRET_KEY, is_production_env())
 ALGORITHM   = "HS256"
 
 ACCESS_TOKEN_EXPIRE_MINUTES  = 60           # 60 minutes (was 8 h); the dashboard refreshes silently via the refresh token
@@ -120,14 +131,35 @@ class _LoggingOAuth2PasswordBearer(OAuth2PasswordBearer):
 oauth2_scheme = _LoggingOAuth2PasswordBearer(tokenUrl="/auth/login")
 
 
+_BCRYPT_PREFIXES = ("$2b$", "$2a$", "$2y$")
+
+
+def legacy_plaintext_allowed() -> bool:
+    """ALLOW_LEGACY_PLAINTEXT_PASSWORDS (default ON, to avoid locking anyone out). Set to 0/false/no/off
+    only after the founder confirms no business row still holds a non-bcrypt password."""
+    return (os.getenv("ALLOW_LEGACY_PLAINTEXT_PASSWORDS", "1").strip().lower() not in ("0", "false", "no", "off"))
+
+
+def is_legacy_plaintext_match(plain: str, stored: str) -> bool:
+    """True when `stored` is not a bcrypt hash and equals `plain` (constant-time)."""
+    if not stored or stored.startswith(_BCRYPT_PREFIXES):
+        return False
+    try:
+        return hmac.compare_digest(plain.encode("utf-8"), stored.encode("utf-8"))
+    except Exception:
+        return False
+
+
 def verify_password(plain: str, stored: str) -> bool:
     """
     Verify a password against a stored value.
-    Supports both bcrypt hashes ($2b$... / $2a$...) and legacy plaintext
-    (backward-compat for existing accounts).  New signups always use bcrypt.
-    Uses the 'bcrypt' library directly — avoids passlib version conflicts.
+    Supports bcrypt hashes ($2b$... / $2a$...) and, while ALLOW_LEGACY_PLAINTEXT_PASSWORDS is on
+    (default), legacy plaintext (the login route re-hashes it on success). With the flag off a
+    plaintext match is rejected. The SUPER_ADMIN_PASSWORD env value may be plaintext by design, so a
+    match against that exact configured value is always allowed.
+    Uses the 'bcrypt' library directly - avoids passlib version conflicts.
     """
-    if stored and stored.startswith(("$2b$", "$2a$", "$2y$")):
+    if stored and stored.startswith(_BCRYPT_PREFIXES):
         try:
             import bcrypt as _bcrypt
             return _bcrypt.checkpw(
@@ -136,7 +168,15 @@ def verify_password(plain: str, stored: str) -> bool:
             )
         except Exception:
             return False
-    # Legacy plaintext — constant-time comparison prevents timing attacks
+    # Legacy plaintext - constant-time comparison prevents timing attacks
+    if not stored:
+        return False  # an empty/absent stored value never authenticates anyone
+    if not legacy_plaintext_allowed():
+        try:
+            if not hmac.compare_digest(stored.encode("utf-8"), SUPER_ADMIN_PASSWORD.encode("utf-8")):
+                return False
+        except Exception:
+            return False
     try:
         return hmac.compare_digest(plain.encode("utf-8"), stored.encode("utf-8"))
     except Exception:
@@ -451,6 +491,11 @@ def get_current_user(token: str = Depends(oauth2_scheme), request: Request = Non
     business_id = payload.get("business_id")
     if not username:
         _log.warning("AUTH FAILED: reason=missing_sub_in_token")
+        raise HTTPException(status_code=401, detail="Invalid token payload")
+    # Fail closed: a business-role token (including one with no role claim, which defaults to
+    # business and is never elevated) must name its business; otherwise it carries no tenant scope.
+    if role == "business" and business_id is None:
+        _log.warning("AUTH FAILED: reason=business_token_without_business_id")
         raise HTTPException(status_code=401, detail="Invalid token payload")
 
     # Cookie sessions: never for support (impersonation) tokens, and state-changing requests need the

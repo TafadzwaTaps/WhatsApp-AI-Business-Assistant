@@ -7,6 +7,12 @@
   var items = [];
 
   function esc(s) { return (typeof escHtml === 'function') ? escHtml(s == null ? '' : s) : String(s == null ? '' : s); }
+  // Only https: (wa.me) and mailto: links are followed; anything else (javascript:, data:) becomes '#'.
+  function safeLink(u) {
+    var t = String(u == null ? '' : u).replace(/[\t\r\n]/g, '').trim();
+    return /^(https:\/\/|mailto:)/i.test(t) ? t : '#';
+  }
+  function nid(v) { var n = Number(v); return isFinite(n) ? n : 0; }
   function say(m, err) { if (typeof toast === 'function') toast(m, !!err); }
 
   function ensureSection() {
@@ -70,12 +76,12 @@
     if (!items.length) { body.innerHTML = '<tr><td colspan="6">Every business has added products or taken orders. 🎉</td></tr>'; return; }
     body.innerHTML = items.map(function (i, idx) {
       var wa = i.whatsapp_link
-        ? '<a class="btn" target="_blank" rel="noopener" href="' + esc(i.whatsapp_link) + '" onclick="adminOutreachContacted(' + i.id + ',\'whatsapp\')">💬 WhatsApp</a>'
+        ? '<a class="btn" target="_blank" rel="noopener" href="' + esc(safeLink(i.whatsapp_link)) + '" onclick="adminOutreachContacted(' + nid(i.id) + ',\'whatsapp\')">💬 WhatsApp</a>'
         : '<span style="color:var(--muted);font-size:11px;">no phone</span>';
       var em = i.email_link
-        ? ' <a class="btn" href="' + esc(i.email_link) + '" onclick="adminOutreachContacted(' + i.id + ',\'email\')">✉️ Email app</a>'
+        ? ' <a class="btn" href="' + esc(safeLink(i.email_link)) + '" onclick="adminOutreachContacted(' + nid(i.id) + ',\'email\')">✉️ Email app</a>'
         : '';
-      return '<tr><td><b>' + esc(i.name) + '</b><div style="font-size:11px;color:var(--muted);">#' + i.id + ' · ' + esc(i.owner_email || 'no email') + '</div></td>' +
+      return '<tr><td><b>' + esc(i.name) + '</b><div style="font-size:11px;color:var(--muted);">#' + nid(i.id) + ' · ' + esc(i.owner_email || 'no email') + '</div></td>' +
         '<td>' + esc(ago(i)) + '</td><td>' + esc(trialLabel(i)) + '</td><td>' + lastContact(i) + '</td>' +
         '<td>' + wa + em + '</td>' +
         '<td><button class="btn" onclick="adminOutreachCompose(' + idx + ')">📨 Send email</button> ' +

@@ -35,7 +35,9 @@ from fastapi import APIRouter, HTTPException, Depends, Request
 from pydantic import BaseModel
 
 import crud
+from crud import customer_notes
 from core.auth import require_business, get_current_user
+from core.tenant import require_business_id
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -71,7 +73,7 @@ async def handoff_with_reason(
     Request handoff and store the reason + priority.
     Extends the existing /chat/handoff/{id}/request without replacing it.
     """
-    bid      = user["business_id"]
+    bid      = require_business_id(user)
     customer = crud.get_customer_by_id(customer_id, bid)
     if not customer:
         raise HTTPException(404, "Customer not found")
@@ -134,7 +136,7 @@ def handoff_summary(customer_id: int, user=Depends(require_business)):
     Returns: customer name, segment, order count, spend, last order, current state,
     pending payments, and a summary of recent messages.
     """
-    bid      = user["business_id"]
+    bid      = require_business_id(user)
     customer = crud.get_customer_by_id(customer_id, bid)
     if not customer:
         raise HTTPException(404, "Customer not found")
@@ -187,7 +189,7 @@ def handoff_summary(customer_id: int, user=Depends(require_business)):
     # Recent messages (last 5)
     recent_msgs = []
     try:
-        msgs = crud.get_messages_by_customer(customer_id, limit=5)
+        msgs = crud.get_messages_by_customer(customer_id, limit=5, business_id=bid)
         for m in msgs[-5:]:
             direction = "Customer" if m.get("direction") == "incoming" else "WaziBot"
             text      = (m.get("text") or "")[:100]
@@ -235,14 +237,13 @@ def add_agent_note(
     """
     Add an internal agent note to a conversation.
     Notes are staff-only — never sent to customers, never appear in WhatsApp.
-    Stored in user_memory under agent_notes list.
+    Stored in the customer_notes table.
     """
-    bid      = user["business_id"]
+    bid      = require_business_id(user)
     customer = crud.get_customer_by_id(customer_id, bid)
     if not customer:
         raise HTTPException(404, "Customer not found")
 
-    phone    = customer["phone"]
     note_text = note_text.strip()
     if not note_text:
         raise HTTPException(400, "Note cannot be empty")
@@ -250,37 +251,34 @@ def add_agent_note(
         raise HTTPException(400, "Note too long (max 500 characters)")
 
     try:
-        mem = crud.get_user_memory(phone, bid) or {}
-        notes = mem.get("agent_notes", [])
-        notes.append({
-            "text":      note_text,
-            "agent":     user.get("username", "agent"),
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-        })
-        notes = notes[-20:]  # Keep last 20 notes
-        mem["agent_notes"] = notes
-        crud.save_user_memory(phone, bid, mem)
-        log.info("agent_note added  customer=%s  agent=%s", customer_id, user.get("username"))
-        return {"ok": True, "note_count": len(notes), "notes": notes}
+        customer_notes.add_note(customer_id, bid, note_text, user.get("username", "agent"))
+        notes = customer_notes.list_notes(customer_id, bid)
+    except customer_notes.NotesUnavailable:
+        log.warning("add_agent_note: customer_notes table missing (migration not applied)")
+        raise HTTPException(503, "Notes are not available yet. Your note was not saved.")
     except Exception as exc:
-        log.error("add_agent_note error: %s", exc)
-        raise HTTPException(500, str(exc))
+        log.error("add_agent_note error: %s", type(exc).__name__)
+        raise HTTPException(500, "Internal server error")
+    log.info("agent_note added  customer=%s  agent=%s", customer_id, user.get("username"))
+    return {"ok": True, "note_count": len(notes), "notes": notes}
 
 
 @router.get("/chat/handoff/{customer_id}/notes")
 def get_agent_notes(customer_id: int, user=Depends(require_business)):
-    """Get all internal agent notes for a customer. Staff-only."""
-    bid      = user["business_id"]
+    """Get the latest internal agent notes for a customer. Staff-only."""
+    bid      = require_business_id(user)
     customer = crud.get_customer_by_id(customer_id, bid)
     if not customer:
         raise HTTPException(404, "Customer not found")
 
     try:
-        mem   = crud.get_user_memory(customer["phone"], bid) or {}
-        notes = mem.get("agent_notes", [])
-        return {"customer_id": customer_id, "notes": notes, "count": len(notes)}
+        notes = customer_notes.list_notes(customer_id, bid)
+    except customer_notes.NotesUnavailable:
+        notes = []
     except Exception as exc:
-        raise HTTPException(500, str(exc))
+        log.error("get_agent_notes error: %s", type(exc).__name__)
+        raise HTTPException(500, "Internal server error")
+    return {"customer_id": customer_id, "notes": notes, "count": len(notes)}
 
 
 @router.get("/chat/handoff/queue")
@@ -290,7 +288,7 @@ def handoff_queue(user=Depends(require_business)):
     Augments the existing GET /chat/handoff/pending.
     """
     from workflows.human_handoff import get_pending_handoffs
-    bid = user["business_id"]
+    bid = require_business_id(user)
 
     pending = get_pending_handoffs(bid)
     enriched = []

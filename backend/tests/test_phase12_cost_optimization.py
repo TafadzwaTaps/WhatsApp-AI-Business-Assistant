@@ -191,14 +191,14 @@ def test_should_call_llm_blocks_on_business_quota(monkeypatch):
     assert reason == "business_quota_reached"
 
 
-def test_business_llm_quota_ok_fails_open_on_error(monkeypatch):
+def test_business_llm_quota_ok_fails_closed_on_error(monkeypatch):
     import core.plan_guard as plan_guard
 
     def _boom(business_id):
         raise RuntimeError("db is down")
 
     monkeypatch.setattr(plan_guard, "check_ai_usage_limit", _boom)
-    assert tracker.business_llm_quota_ok(1) is True
+    assert tracker.business_llm_quota_ok(1) is False   # P0: unverifiable plan -> rule-based path, no LLM spend
 
 
 def test_record_llm_usage_never_raises_even_if_db_write_fails(monkeypatch):
@@ -224,14 +224,15 @@ def test_make_conversation_id_is_stable_and_readable():
 # core.plan_guard — AI request cap
 # ═════════════════════════════════════════════════════════════════════════
 
-def test_get_ai_daily_limit_fails_open_on_error(monkeypatch):
+def test_get_ai_daily_limit_fails_closed_on_error(monkeypatch):
+    # P0 change: was fails_open (None/unlimited). Now the lowest-tier cap applies.
     import core.plan_guard as plan_guard
 
     def _boom(business_id):
         raise RuntimeError("plan lookup failed")
 
     monkeypatch.setattr(plan_guard, "_get_business_plan", _boom)
-    assert plan_guard.get_ai_daily_limit(1) is None
+    assert plan_guard.get_ai_daily_limit(1) == plan_guard.PLAN_AI_REQUEST_LIMITS["FREE"]
 
 
 def test_check_ai_usage_limit_none_when_under_cap(monkeypatch):
@@ -261,7 +262,8 @@ def test_check_ai_usage_limit_unlimited_plan_skips_the_count_query(monkeypatch):
     assert plan_guard.check_ai_usage_limit(1) is None
 
 
-def test_check_ai_usage_limit_fails_open_if_usage_count_errors(monkeypatch):
+def test_check_ai_usage_limit_fails_closed_if_usage_count_errors(monkeypatch):
+    # P0 change: was fails_open (None). Now a degraded quota dict => caller skips the LLM.
     import core.plan_guard as plan_guard
 
     monkeypatch.setattr(plan_guard, "get_ai_daily_limit", lambda biz: 50)
@@ -270,7 +272,8 @@ def test_check_ai_usage_limit_fails_open_if_usage_count_errors(monkeypatch):
         raise RuntimeError("table missing")
 
     monkeypatch.setattr("crud.ai_usage.count_recent_ai_requests", _boom)
-    assert plan_guard.check_ai_usage_limit(1) is None
+    result = plan_guard.check_ai_usage_limit(1)
+    assert result is not None and result["error"] == "ai_quota" and result["degraded"] is True
 
 
 # ═════════════════════════════════════════════════════════════════════════

@@ -1,16 +1,16 @@
 """core/wa_version.py: the ONE place the WhatsApp / Meta Graph API version is configured.
 
-WA_GRAPH_VERSION (environment) selects the version for every Graph call WaziBot makes. The DEFAULT stays
-the currently deployed version ("v18.0") until the owner approves a tested upgrade: this module changes
-nothing on its own. See docs/ai-development/GRAPH_API_UPGRADE_PLAN.md for the researched target,
-compatibility checklist, rollout and rollback.
+WA_GRAPH_VERSION (environment) selects the version for every Graph call WaziBot makes. The default is
+"v25.0" (usable until 29 Jul 2028 per Meta's version table). Rollback: set WA_GRAPH_VERSION to the old
+value. An existing environment override wins over the default, so it can also keep an old version pinned.
+See docs/ai-development/P0_GRAPH_API.md for sources, staged rollout and rollback.
 """
 from __future__ import annotations
 
 import os
 import re
 
-DEFAULT_GRAPH_VERSION = "v18.0"
+DEFAULT_GRAPH_VERSION = "v25.0"
 _PATTERN = re.compile(r"^v\d{1,3}\.\d{1,2}$")
 
 

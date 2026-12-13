@@ -60,8 +60,8 @@ def _available() -> bool:
 
 
 def _reset_for_tests() -> None:
-    global _ready, _ready_at, _last_prune
-    _ready, _ready_at, _last_prune = None, 0.0, 0.0
+    global _ready, _ready_at, _last_prune, _last_claim_prune
+    _ready, _ready_at, _last_prune, _last_claim_prune = None, 0.0, 0.0, 0.0
 
 
 def counts_from(result) -> dict:
@@ -124,6 +124,48 @@ def run_tracked(job: str, fn, *args, **kwargs):
         raise
     record_result(job, started, result)
     return result
+
+
+_CLAIM_KIND_PREFIX = "job:"
+_CLAIM_BUSINESS_ID = 0            # job-level claims belong to no business (notification_log has no FK)
+_CLAIM_RETENTION_DAYS = 7
+_last_claim_prune = 0.0
+
+
+def claim_run(job: str, slot_key) -> bool:
+    """Best-effort 'only one instance runs this sweep for this slot' guard, built on the existing
+    notification_log unique constraint (crud/notification_ledger.py).
+
+    True  = this caller should run the sweep (it won the slot, OR the guard could not be applied).
+    False = another instance already claimed this (job, slot): skip the sweep.
+
+    Fail-open on purpose: every unit of work inside a sweep (booking, business+month) has its OWN
+    atomic claim, so running a sweep twice is safe; skipping one because of a database hiccup would
+    lose reminders. Without the notification_log table this returns True (same as before this guard).
+    Never raises. The key holds no personal data."""
+    global _last_claim_prune
+    try:
+        from crud import notification_ledger as _ledger
+        won = _ledger.claim(_CLAIM_BUSINESS_ID, _CLAIM_KIND_PREFIX + str(job)[:50], str(slot_key)[:100],
+                            table_only=True)
+    except Exception as exc:
+        log.warning("job_runs.claim_run: guard unavailable for %s (%s); running anyway", str(job)[:40], type(exc).__name__)
+        return True
+    if won:
+        t = time.monotonic()
+        if t - _last_claim_prune >= _PRUNE_EVERY:
+            _last_claim_prune = t
+            try:
+                from core.db import supabase
+                cutoff = (_now() - timedelta(days=_CLAIM_RETENTION_DAYS)).isoformat()
+                (supabase.table("notification_log").delete()
+                 .eq("business_id", _CLAIM_BUSINESS_ID).like("kind", _CLAIM_KIND_PREFIX + "%")
+                 .lt("created_at", cutoff).execute())
+            except Exception as exc:
+                log.debug("job_runs claim prune skipped: %s", type(exc).__name__)
+    else:
+        log.info("job_runs.claim_run: %s slot already claimed by another instance; skipping", str(job)[:40])
+    return won
 
 
 def _maybe_prune() -> None:

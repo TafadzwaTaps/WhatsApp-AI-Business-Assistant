@@ -296,7 +296,8 @@ def test_localhost_origins_are_dropped_on_render():
     code = ("import os,sys;sys.path[:0]=['.','tests'];import conftest,main;"
             "print('ORIGINS', [o for o in main._cors_origins if 'localhost' in o or '127.0.0.1' in o])")
     import os
-    env = {**os.environ, "RENDER": "true", "ALLOWED_ORIGINS": "", "PYTHONIOENCODING": "utf-8"}
+    env = {**os.environ, "RENDER": "true", "ALLOWED_ORIGINS": "", "PYTHONIOENCODING": "utf-8",
+           "SECRET_KEY": "x" * 48}   # production now refuses to boot without a strong key
     out = subprocess.run([sys.executable, "-c", code], cwd=BACKEND, env=env,
                          capture_output=True, text=True, encoding="utf-8", timeout=90)
     assert "ORIGINS []" in out.stdout, out.stderr[-800:]

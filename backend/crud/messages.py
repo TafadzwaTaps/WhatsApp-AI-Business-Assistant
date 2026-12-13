@@ -277,6 +277,7 @@ def get_messages_by_customer(
     customer_id: int,
     limit: int = 50,
     offset: int = 0,
+    business_id: Optional[int] = None,
 ) -> list[dict]:
     """
     Return a page of messages for a customer, in chronological order
@@ -295,14 +296,14 @@ def get_messages_by_customer(
     same desc-then-reverse pattern here so opening a conversation shows
     its latest activity instead of the beginning of its history.
     """
-    res = (
+    q = (
         supabase.table("messages")
         .select("*")
         .eq("customer_id", customer_id)
-        .order("created_at", desc=True)
-        .range(offset, offset + limit - 1)
-        .execute()
     )
+    if business_id is not None:       # P0 tenant: defence in depth - callers pass the authenticated business
+        q = q.eq("business_id", business_id)
+    res = q.order("created_at", desc=True).range(offset, offset + limit - 1).execute()
     rows = res.data or []
     return list(reversed(rows))
 

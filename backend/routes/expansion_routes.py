@@ -17,6 +17,7 @@ import crud
 from core.auth import require_business, require_not_impersonated, require_superadmin
 from core.plan_guard import require_plan
 from services.security import check as _rate_check
+from core.tenant import require_business_id, scope
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -37,7 +38,7 @@ class ServiceModeUpdate(BaseModel):
 @router.patch("/me/service-mode")
 def update_service_mode(data: ServiceModeUpdate, user=Depends(require_business)):
     """Enable or disable service/booking mode for this business."""
-    bid = user["business_id"]
+    bid = require_business_id(user)
     class _D:
         def dict(self, **_):
             return {
@@ -59,7 +60,7 @@ def update_service_mode(data: ServiceModeUpdate, user=Depends(require_business))
 @router.get("/me/service-mode")
 def get_service_mode(user=Depends(require_business)):
     """Return current service mode configuration."""
-    b = crud.get_business_by_id(user["business_id"])
+    b = crud.get_business_by_id(require_business_id(user))
     if not b: raise HTTPException(404, "Business not found")
     return {
         "is_service_business": bool(b.get("is_service_business", False)),
@@ -130,12 +131,12 @@ def list_bookings(
     """
     from services.booking_service import get_bookings
     bookings, error = get_bookings(
-        user["business_id"], upcoming_only=upcoming_only,
+        require_business_id(user), upcoming_only=upcoming_only,
         date_from=date_from, date_to=date_to, status=status,
         service=service, customer=customer, payment_status=payment_status,
     )
     if error is not None:
-        raise HTTPException(500, f"Could not load bookings: {error}")
+        raise HTTPException(500, "Could not load bookings. Please try again.")
     if date:
         bookings = [b for b in bookings if b.get("booking_date") == date]
     return {"count": len(bookings), "bookings": bookings}
@@ -158,13 +159,13 @@ def export_bookings_csv(
     from services.booking_service import get_bookings
 
     bookings, error = get_bookings(
-        user["business_id"], upcoming_only=upcoming_only,
+        require_business_id(user), upcoming_only=upcoming_only,
         date_from=date_from, date_to=date_to, status=status,
     )
     if error is not None:
-        raise HTTPException(500, f"Could not export bookings: {error}")
+        raise HTTPException(500, "Could not export bookings. Please try again.")
     from services.security_events import emit
-    emit("data_export", username=user.get("username"), business_id=user["business_id"], rule="bookings_csv")
+    emit("data_export", username=user.get("username"), business_id=require_business_id(user), rule="bookings_csv")
 
     buf = io.StringIO()
     fields = ["id", "booking_date", "start_time", "end_time", "duration_hrs",
@@ -187,7 +188,7 @@ def create_booking_api(data: BookingCreate, request: Request, user=Depends(requi
     """Manually create a booking from the dashboard."""
     _rate_check("booking", request)
     from services.booking_service import create_booking, check_availability
-    bid = user["business_id"]
+    bid = require_business_id(user)
 
     # Quick pre-check for a fast, friendly rejection in the common case —
     # NOT the actual safety mechanism. The real double-booking protection
@@ -234,8 +235,8 @@ def update_booking_status(
     try:
         from core.db import supabase
         res = (
-            supabase.table("bookings").update({"status": status})
-            .eq("id", booking_id).eq("business_id", user["business_id"])
+            scope(supabase.table("bookings").update({"status": status}).eq("id", booking_id),
+                  require_business_id(user))
             .execute()
         )
         if not res.data: raise HTTPException(404, "Booking not found")
@@ -254,8 +255,8 @@ def update_booking_status(
             linked_order_id = updated_booking.get("order_id")
             if linked_order_id:
                 try:
-                    supabase.table("orders").update({"status": "cancelled"}) \
-                        .eq("id", linked_order_id).eq("business_id", user["business_id"]).execute()
+                    scope(supabase.table("orders").update({"status": "cancelled"}).eq("id", linked_order_id),
+                          require_business_id(user)).execute()
                 except Exception as exc_sync:
                     log.warning("update_booking_status: could not sync linked order=%s: %s",
                                 linked_order_id, exc_sync)
@@ -264,24 +265,26 @@ def update_booking_status(
         # cancelled/no-show amount disappears from the Overview immediately.
         try:
             from crud.analytics import _cache_invalidate_business
-            _cache_invalidate_business(user["business_id"])
+            _cache_invalidate_business(require_business_id(user))
         except Exception as exc_cache:
             log.debug("booking update: stats cache invalidation failed: %s", exc_cache)
 
         return {"ok": True, "booking": updated_booking}
     except HTTPException: raise
-    except Exception as exc: raise HTTPException(500, str(exc))
+    except Exception as exc:
+        log.error("update_booking_status failed booking_id=%s: %s", booking_id, exc)
+        raise HTTPException(500, "Internal server error")
 
 
 @router.delete("/bookings/{booking_id}")
 def cancel_booking_api(booking_id: int, user=Depends(require_business), _plan=Depends(require_plan("GROWTH"))):
     """Cancel a booking."""
     from services.booking_service import cancel_booking
-    result = cancel_booking(booking_id, user["business_id"])
+    result = cancel_booking(booking_id, require_business_id(user))
     if not result: raise HTTPException(404, "Booking not found")
     try:
         from crud.analytics import _cache_invalidate_business
-        _cache_invalidate_business(user["business_id"])
+        _cache_invalidate_business(require_business_id(user))
     except Exception as exc_cache:
         log.debug("booking cancel: stats cache invalidation failed: %s", exc_cache)
     return {"ok": True, "cancelled": booking_id}
@@ -300,7 +303,7 @@ async def run_booking_reminders(user=Depends(require_business), _plan=Depends(re
     # (attach_booking_reminder_scheduler, wired up in main.py) share one
     # implementation instead of two copies drifting apart.
     from services.booking_service import send_reminders_for_business
-    bid = user["business_id"]
+    bid = require_business_id(user)
     biz = crud.get_business_by_id(bid)
     if not biz: raise HTTPException(404, "Business not found")
 
@@ -324,7 +327,7 @@ def check_slot_availability(
     """Check if a slot is available."""
     _rate_check("booking", request)
     from services.booking_service import check_availability
-    return check_availability(user["business_id"], booking_date, start_time, duration_hrs)
+    return check_availability(require_business_id(user), booking_date, start_time, duration_hrs)
 
 
 # NOTE ON ROUTE ORDER: the three routes below use a `{booking_id}` path
@@ -347,7 +350,7 @@ def get_booking_detail(
     """Single-booking detail view — tenant-scoped (a business can never
     fetch another business's booking, even by guessing its id)."""
     from services.booking_service import get_booking_by_id
-    booking = get_booking_by_id(booking_id, user["business_id"])
+    booking = get_booking_by_id(booking_id, require_business_id(user))
     if not booking:
         raise HTTPException(404, "Booking not found")
     return {"ok": True, "booking": booking}
@@ -382,7 +385,7 @@ def update_booking_api(
     changes, excluding this booking's own current slot.
     """
     from services.booking_service import update_booking
-    result = update_booking(booking_id, user["business_id"], data.dict(exclude_unset=True))
+    result = update_booking(booking_id, require_business_id(user), data.dict(exclude_unset=True))
     if not result.get("ok"):
         reason = result.get("reason", "Could not update booking")
         code = 404 if reason == "Booking not found" else 409
@@ -415,13 +418,13 @@ def reschedule_booking_api(
     _rate_check("booking", request)
     from services.booking_service import get_booking_by_id, reschedule_booking
 
-    existing = get_booking_by_id(booking_id, user["business_id"])
+    existing = get_booking_by_id(booking_id, require_business_id(user))
     if not existing:
         raise HTTPException(404, "Booking not found")
 
     duration = data.duration_hrs or existing.get("duration_hrs") or 1.0
     updated = reschedule_booking(
-        booking_id, user["business_id"], data.new_date, data.new_time,
+        booking_id, require_business_id(user), data.new_date, data.new_time,
         duration_hrs=float(duration),
     )
     if not updated:
@@ -529,7 +532,8 @@ def get_referral_qr(user=Depends(require_business)):
     try:
         png_bytes = generate_referral_qr_png(code, link)
     except ImportError as exc:
-        raise HTTPException(500, str(exc))
+        log.error("referral QR generation unavailable: %s", exc)
+        raise HTTPException(500, "Internal server error")
 
     return Response(content=png_bytes, media_type="image/png")
 

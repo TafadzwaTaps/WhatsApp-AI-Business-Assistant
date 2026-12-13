@@ -204,6 +204,50 @@ def _build_report_html(business_name: str, stats: dict, dash_url: str,
 # Main send function
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _fresh_features(biz_id) -> Optional[dict]:
+    """Current features_json of one business, or None if it cannot be read."""
+    from core.db import supabase
+    res = supabase.table("businesses").select("features_json").eq("id", biz_id).limit(1).execute()
+    if not res.data:
+        return None
+    fj = res.data[0].get("features_json")
+    return fj if isinstance(fj, dict) else {}
+
+
+def _sent_flag_fresh(biz_id, period_key: str) -> bool:
+    """True if features_json.last_monthly_report already equals period_key (fresh read). A failed read
+    returns False: the persistent claim above remains the guard."""
+    try:
+        fj = _fresh_features(biz_id)
+        return bool(fj) and fj.get("last_monthly_report") == period_key
+    except Exception as exc:
+        log.debug("weekly_report: fresh flag read skipped biz=%s: %s", biz_id, type(exc).__name__)
+        return False
+
+
+def _mark_sent(biz_id, period_key: str, stale_fj: dict) -> None:
+    """Record the send in features_json. Merges into a FRESH copy so a dashboard setting saved since
+    the run began is not overwritten with the stale snapshot taken at the start of the run."""
+    from core.db import supabase
+    try:
+        base = _fresh_features(biz_id)
+    except Exception:
+        base = None
+    if base is None:
+        base = dict(stale_fj or {})
+    supabase.table("businesses").update(
+        {"features_json": {**base, "last_monthly_report": period_key}}
+    ).eq("id", biz_id).execute()
+
+
+def catch_up_needed(now: Optional[datetime] = None) -> bool:
+    """True when the process starts inside the first 3 days of a month, after the 08:00 UTC run time.
+    A deploy/restart then would otherwise sleep to NEXT month and silently lose this month's reports
+    for every business not yet reached. Re-running is safe: each business is claimed once per month."""
+    now = now or datetime.now(timezone.utc)
+    return now.day <= 3 and (now.day > 1 or now.hour >= 8)
+
+
 def send_weekly_reports() -> dict:
     """
     Send the monthly report email to all active businesses that have an email
@@ -272,6 +316,13 @@ def send_weekly_reports() -> dict:
                 errors += 1
                 continue
 
+            # The business list above was read at the start of the run; another instance (or a restart
+            # catch-up) may have sent this month since. Re-read just this flag before sending. This is the
+            # only guard when the notification_log table is absent (claim() then always returns True).
+            if _sent_flag_fresh(biz_id, period_key):
+                skipped += 1
+                continue
+
             try:
                 stats    = _get_weekly_stats(biz_id, start, end)
                 dash_url = f"{_BASE_URL}/dashboard"
@@ -288,9 +339,7 @@ def send_weekly_reports() -> dict:
                 if ok:
                     sent += 1
                     try:
-                        supabase.table("businesses").update(
-                            {"features_json": {**fj, "last_monthly_report": period_key}}
-                        ).eq("id", biz_id).execute()
+                        _mark_sent(biz_id, period_key, fj)
                     except Exception as _exc:
                         log.warning("weekly_report: could not record send for biz=%s: %s", biz_id, _exc)
                     log.info("weekly_report: sent to biz=%s email=%s", biz_id, email)
@@ -331,6 +380,17 @@ def attach_weekly_report_scheduler(app) -> None:
 
     def _loop():
         log.info("report_scheduler: background thread started (monthly)")
+        try:
+            import sys
+            if catch_up_needed() and "pytest" not in sys.modules \
+                    and os.getenv("REPORT_STARTUP_CATCHUP", "1").strip().lower() not in ("0", "false", "no", "off"):
+                import random
+                _time.sleep(random.randint(120, 300))      # jitter: instances starting together do not collide
+                from services.job_runs import run_tracked
+                log.info("report_scheduler: start-up catch-up for this month (per-business claims prevent repeats)")
+                run_tracked("monthly_report", send_weekly_reports)
+        except Exception as exc:
+            log.warning("report_scheduler: catch-up error: %s", type(exc).__name__)
         while True:
             try:
                 now = datetime.now(timezone.utc)

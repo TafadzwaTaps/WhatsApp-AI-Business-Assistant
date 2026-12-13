@@ -419,6 +419,33 @@ def _key_mode() -> str:
     return "unknown"
 
 
+def trial_preservation_enabled() -> bool:
+    return os.getenv("STRIPE_PRESERVE_TRIAL_DAYS", "0").strip().lower() in ("1", "true", "yes", "on")
+
+
+# Stripe Checkout requires subscription_data.trial_end at least 48h ahead (and at most 730 days).
+_MIN_TRIAL_END_SECONDS = 48 * 3600 + 3600      # 1h margin for the customer to finish Checkout
+_MAX_TRIAL_END_SECONDS = 730 * 86400
+
+
+def _remaining_trial_end(row: dict) -> Optional[int]:
+    """Unix time of the EXISTING WaziBot trial end if it can be carried into Stripe, else None.
+    It copies the stored date and never computes a later one, so it cannot extend a trial."""
+    import time
+    from datetime import datetime, timezone
+    if (row.get("billing_status") or "").lower() not in ("trialing", "trial"):
+        return None
+    try:
+        d = datetime.fromisoformat(str(row.get("trial_ends_at")).replace("Z", "+00:00"))
+        if d.tzinfo is None:
+            d = d.replace(tzinfo=timezone.utc)
+        ts = int(d.timestamp())
+    except (TypeError, ValueError, OverflowError):
+        return None
+    left = ts - time.time()
+    return ts if _MIN_TRIAL_END_SECONDS <= left <= _MAX_TRIAL_END_SECONDS else None
+
+
 def _past_due_grace_days() -> int:
     try:
         return max(0, int(os.getenv("BILLING_PAST_DUE_GRACE_DAYS", "3")))
@@ -679,13 +706,21 @@ def create_checkout_session(
             "allow_promotion_codes":     True,
             "payment_method_collection": "always",
         }
+        preserve = trial_preservation_enabled()
+        trial_end = _remaining_trial_end(row) if preserve else None
+        if trial_end:
+            params["subscription_data"] = {"metadata": meta, "trial_end": trial_end}
         # Same params inside the same 5-minute window → same Stripe session
         # (double-clicks, retries, refreshes). Different params never collide.
         digest = hashlib.sha256(json.dumps(params, sort_keys=True).encode()).hexdigest()[:24]
         idem = f"co_{business_id}_{digest}_{int(time.time() // 300)}"
         session = stripe.checkout.Session.create(**params, idempotency_key=idem)
         log.info("Checkout session created  business=%s  tier=%s  period=%s", business_id, tier, period)
-        return {"url": _g(session, "url"), "session_id": _g(session, "id")}
+        out = {"url": _g(session, "url"), "session_id": _g(session, "id")}
+        if preserve:     # lets the UI say when the first charge happens (None = charged now)
+            out["trial_preserved"] = bool(trial_end)
+            out["first_billing_date"] = _iso(trial_end)
+        return out
     except Exception as exc:
         log.error("create_checkout_session error  business=%s  err=%s", business_id, type(exc).__name__)
         return {"error": "Could not start checkout — please try again"}

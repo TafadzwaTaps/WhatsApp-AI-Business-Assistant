@@ -126,3 +126,43 @@ def _security_events_stay_in_memory():
         restrictions._first_read.set()        # no start-up read in tests unless a test asks for one
         yield
         restrictions._reset_for_tests()
+
+
+# In-process counters, dedup maps and caches that outlive a test. Each is only a memory of earlier calls,
+# so a test that needs an entry must create it itself. Without this, results depend on test order
+# (for example a rate limit filled by one file rejects the first request of another).
+_PROCESS_STATE = {
+    "services.security": ("_rate_store", "_rate_windows", "_rate_maxima", "_signup_success_store",
+                          "_failed_logins", "_ip_login_fails", "_account_login_fails", "_msg_seen",
+                          "_webhook_sig_failures"),
+    "core.auth": ("_pwd_ts_cache", "_active_cache", "_revoked_local"),
+    "core.plan_guard": ("_LAST_GOOD_PLAN",),
+    "services.campaign_service": ("_campaign_sent", "_claims"),
+    "services.whatsapp_service": ("_dedup_sent",),
+    "services.ai": ("_PAUSE_NOTICE_SENT", "_LAPSE_NOTICE_SENT"),
+}
+
+
+@pytest.fixture(autouse=True)
+def _reset_process_state():
+    """Clear the state above before each test. Only modules already imported are touched, so this never
+    changes what gets imported or when."""
+    for module_name, names in _PROCESS_STATE.items():
+        module = sys.modules.get(module_name)
+        for name in names:
+            state = getattr(module, name, None)
+            if hasattr(state, "clear"):
+                state.clear()
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _drop_test_only_routes():
+    """Some tests register throwaway "/__..." routes on the shared app. Remove them afterwards so the route
+    policy tests see only the real routes, whatever the order."""
+    yield
+    app = getattr(sys.modules.get("main"), "app", None)
+    routes = getattr(getattr(app, "router", None), "routes", None)
+    if routes and any(getattr(r, "path", "").startswith("/__") for r in routes):
+        routes[:] = [r for r in routes if not getattr(r, "path", "").startswith("/__")]
+        app.openapi_schema = None

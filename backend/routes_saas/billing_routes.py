@@ -414,6 +414,9 @@ def billing_product_checkout(body: ProductCheckoutRequest, request: Request):
     _rate_check("product_checkout", request)
     if not body.business_id or body.business_id < 1:
         raise HTTPException(400, "Invalid business_id")
+    from core import plan_guard as _pg
+    if _pg.automation_restricted(body.business_id):    # flag off: never restricts
+        raise HTTPException(409, _pg.CUSTOMER_PAUSE_MESSAGE)
     priced_items = _server_priced_items(body.business_id, body.items)
 
     # Look up the real currency from the DB — never trust client alone
@@ -446,6 +449,21 @@ def billing_analytics(user=Depends(require_business)):
 
 
 # ── Trial expiry warning job ───────────────────────────────────────────────────
+
+def _already_subscribed(business_id) -> bool:
+    """Only with STRIPE_PRESERVE_TRIAL_DAYS: a trialing business that already has a Stripe
+    subscription gets no trial-expiry email. Any error -> False (email as before)."""
+    from billing.stripe_service import trial_preservation_enabled
+    if not trial_preservation_enabled():
+        return False
+    try:
+        from core.db import supabase
+        rows = (supabase.table("businesses").select("stripe_subscription_id")
+                .eq("id", business_id).limit(1).execute().data or [])
+        return bool(rows and rows[0].get("stripe_subscription_id"))
+    except Exception:
+        return False
+
 
 @router.post("/billing/trial-warnings")
 def send_trial_warnings(request: Request):
@@ -494,6 +512,8 @@ def send_trial_warnings(request: Request):
         try:
             email   = biz.get("owner_email", "")
             name    = biz.get("name", "")
+            if _already_subscribed(biz.get("id")):
+                continue                        # card on file (preserved trial): no "upgrade" nag
             ends_at = biz.get("trial_ends_at", "")
             if not email or not ends_at:
                 continue

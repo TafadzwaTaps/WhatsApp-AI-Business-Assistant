@@ -8,8 +8,11 @@ Routes: GET /webhook, POST /webhook, POST /payment/webhook,
 
 import hmac
 import json
+import math
 import os
 import logging
+
+from typing import Optional
 
 from fastapi import APIRouter, Request, HTTPException, Depends, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, PlainTextResponse
@@ -539,6 +542,10 @@ async def _handle_one_message(data: dict) -> dict:
     # Consent keywords (STOP and the like) are still answered.
     from services.restrictions import feature_blocked
     _ai_restricted = await run_in_threadpool(feature_blocked, business["id"], "ai_replies")
+    # A lapsed subscription (flag-gated, no extra read when off) takes the same path, so a voice note
+    # gets the pause notice from generate_reply() instead of "couldn't understand that".
+    from core.plan_guard import automation_restricted
+    _ai_restricted = _ai_restricted or await run_in_threadpool(automation_restricted, business["id"])
 
     # STEP 6: Generate AI reply
     try:
@@ -1119,6 +1126,23 @@ async def recover_unanswered(request: Request, dry_run: bool = True,
                 report["skipped"]["state_changed"] += 1
                 handled -= 1
                 continue
+            # _customer_lock above is per process. A cross-instance in-flight claim (held only while
+            # the replay runs, then released) stops two instances replaying the same message at once;
+            # has_reply_since (above) covers the sequential case. Without the notification_log table
+            # claim() returns True and behaviour is unchanged. Fail closed on any other error.
+            _rkey = str(c.get("wa_message_id") or f"replay-{c.get('id')}")
+            try:
+                from crud import notification_ledger as _ledger
+                _won = await run_in_threadpool(_ledger.claim, bid, "recover_inflight", _rkey, True)
+            except Exception as exc:
+                report["failed"] += 1
+                handled -= 1
+                log.warning("recover_unanswered: claim failed biz=%s: %s", bid, type(exc).__name__)
+                continue
+            if not _won:
+                report["skipped"]["answered_meanwhile"] += 1    # another instance is replaying it now
+                handled -= 1
+                continue
             payload = {"_replay": True, "entry": [{"changes": [{"value": {
                 "metadata": {"phone_number_id": biz["whatsapp_phone_id"]},
                 "messages": [{"type": "text", "from": phone,
@@ -1130,6 +1154,8 @@ async def recover_unanswered(request: Request, dry_run: bool = True,
             except Exception as exc:
                 report["failed"] += 1
                 log.error("recover_unanswered: replay failed biz=%s customer=%s: %s", bid, cid, type(exc).__name__)
+            finally:
+                await run_in_threadpool(_ledger.release, bid, "recover_inflight", _rkey)
     log.info("recover_unanswered: %s", report)
     return report
 
@@ -1139,6 +1165,54 @@ async def recover_unanswered(request: Request, dry_run: bool = True,
 class PaymentConfirmRequest(BaseModel):
     reference: str
     amount: float
+    # Optional assertions, only ever COMPARED with the stored order; they never select or change it.
+    currency: Optional[str] = None
+    business_id: Optional[int] = None
+
+
+def _payment_webhook_flag(name: str) -> bool:
+    return os.getenv(name, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _payment_webhook_allowed_businesses():
+    """Businesses this integration may settle orders for (PAYMENT_WEBHOOK_BUSINESS_IDS, comma
+    separated). Unset = every business (previous behaviour). A malformed value refuses the request."""
+    raw = os.getenv("PAYMENT_WEBHOOK_BUSINESS_IDS", "").strip()
+    if not raw:
+        return None
+    try:
+        return {int(x) for x in raw.split(",") if x.strip()}
+    except ValueError:
+        log.error("payment_webhook: PAYMENT_WEBHOOK_BUSINESS_IDS is not a list of numbers - refusing request")
+        raise HTTPException(503, "Payment webhook is not configured")
+
+
+def _payment_webhook_check_scope(data, order: dict) -> None:
+    """The tenant is the stored order's business, never the payload's. An order outside this
+    integration's scope answers exactly like a missing one."""
+    biz_id = order.get("business_id")
+    claimed = getattr(data, "business_id", None)
+    allowed = _payment_webhook_allowed_businesses()
+    if claimed is None and _payment_webhook_flag("PAYMENT_WEBHOOK_REQUIRE_BUSINESS_ID"):
+        raise HTTPException(400, "business_id is required")
+    if biz_id is None or (claimed is not None and claimed != biz_id) or (allowed is not None and biz_id not in allowed):
+        log.warning("payment_webhook: order outside the permitted business scope  order=%s", order.get("id"))
+        raise HTTPException(404, f"Order {order.get('id')} not found")
+
+
+def _payment_webhook_check_currency(data, order: dict) -> None:
+    sent = str(getattr(data, "currency", None) or "").strip().upper()
+    if not sent:
+        if _payment_webhook_flag("PAYMENT_WEBHOOK_REQUIRE_CURRENCY"):
+            raise HTTPException(400, "currency is required")
+        return
+    from services.payment_service import order_currency_code, CurrencyLookupError
+    try:
+        expected = order_currency_code(order)
+    except CurrencyLookupError:
+        raise HTTPException(503, "Temporary error - please retry")      # never guess the currency
+    if sent != expected:
+        raise HTTPException(400, f"Currency mismatch: expected {expected}")
 
 
 @router.post("/payment/webhook")
@@ -1156,6 +1230,9 @@ async def payment_webhook(data: PaymentConfirmRequest, request: Request):
         log.warning("payment_webhook: bad secret  ip=%s", request.headers.get("x-forwarded-for", "?"))
         raise HTTPException(403, "Forbidden")
     reference = (data.reference or "").strip().upper()
+    # The reference is stored and repeated to the customer: bounded and printable only.
+    if len(reference) > 80 or not reference.isprintable():
+        raise HTTPException(400, "Invalid reference")
     if not reference.startswith("ORDER-"):
         raise HTTPException(400, f"Invalid reference. Expected ORDER-{{id}}, got: {reference}")
     try:
@@ -1166,6 +1243,11 @@ async def payment_webhook(data: PaymentConfirmRequest, request: Request):
     order = get_order(order_id)
     if not order:
         raise HTTPException(404, f"Order {order_id} not found")
+    _payment_webhook_check_scope(data, order)
+    _payment_webhook_check_currency(data, order)
+    # A zero/negative/non-finite figure is never a payment (also covers an order with no stored total).
+    if not math.isfinite(float(data.amount)) or float(data.amount) <= 0:
+        raise HTTPException(400, "amount must be a positive number")
 
     order_total = float(order.get("total_price") or 0)
     if round(float(data.amount), 2) != round(order_total, 2):

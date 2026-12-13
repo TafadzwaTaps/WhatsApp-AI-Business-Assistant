@@ -137,6 +137,7 @@ def _run(monkeypatch, db, run_impl=None, secret="s"):
     import core.db as coredb
     monkeypatch.setattr(coredb, "supabase", db)
     monkeypatch.setenv("CRON_SECRET", secret)
+    monkeypatch.setattr(growth, "_campaign_entitlement", lambda _b: "ok")   # plan lookup is covered in test_p0_workers_claims
     sent = []
 
     def default_run(**kw):

@@ -70,6 +70,11 @@ _BACKUP_DATASETS: dict[str, dict] = {
         "fields": ["id", "phone", "created_at", "last_seen", "unread_count"],
         "filter_field": "business_id",
     },
+    "customer_notes": {
+        "table": "customer_notes",
+        "fields": ["id", "customer_id", "body", "author_username", "created_at"],
+        "filter_field": "business_id",
+    },
     "chat_messages": {
         "table": "chat_messages",
         "fields": ["id", "phone", "direction", "message", "created_at"],

@@ -16,6 +16,7 @@ from services.order_money import order_amount_text as _order_amount
 from services.money import format_money as _money
 from core.auth import require_business, get_current_user, require_not_impersonated
 from core.crypto import TokenDecryptionError
+from core.tenant import require_business_id, scope
 
 log = logging.getLogger("wazibot")
 router = APIRouter()
@@ -88,14 +89,14 @@ def _shared_number_customer_lookup(customer_id: int, bid: int):
 
 @router.get("/chat/customers")
 def chat_customers(search: Optional[str] = Query(None), user=Depends(get_current_user)):
-    return crud.get_customers_for_business(user["business_id"], search=search)
+    return crud.get_customers_for_business(require_business_id(user), search=search)
 
 
 @router.get("/chat/conversations")
 def chat_conversations(unread_only: bool = Query(False), user=Depends(get_current_user)):
     # Strict tenant isolation: each business sees ONLY its own customers.
     # This applies to both dedicated-number and shared-number businesses.
-    return crud.get_chat_conversations(user["business_id"], filter_unread=unread_only)
+    return crud.get_chat_conversations(require_business_id(user), filter_unread=unread_only)
 
 
 @router.get("/chat/conversations/{phone:path}")
@@ -110,10 +111,10 @@ def chat_messages_by_phone(
     from core.db import supabase as _supa
     customer = (
         _supa.table("customers").select("*")
-        .eq("phone", phone).eq("business_id", user["business_id"]).limit(1).execute().data
+        .eq("phone", phone).eq("business_id", require_business_id(user)).limit(1).execute().data
     )
     if not customer:
-        legacy = crud.get_messages_for_phone(user["business_id"], phone)
+        legacy = crud.get_messages_for_phone(require_business_id(user), phone)
         if not legacy: raise HTTPException(404, f"No conversation found for phone: {phone}")
         return {
             "customer_id": None, "phone": phone,
@@ -125,7 +126,7 @@ def chat_messages_by_phone(
             } for m in legacy],
         }
     c    = customer[0]
-    msgs = crud.get_messages_by_customer(c["id"], limit=limit, offset=offset)
+    msgs = crud.get_messages_by_customer(c["id"], limit=limit, offset=offset, business_id=require_business_id(user))
     return {"customer_id": c["id"], "phone": phone, "total_fetched": len(msgs),
             "limit": limit, "offset": offset, "messages": msgs}
 
@@ -137,18 +138,18 @@ def chat_messages(
     offset: int = Query(0, ge=0),
     user=Depends(get_current_user),
 ):
-    customer = crud.get_customer_by_id(customer_id, user["business_id"])
+    customer = crud.get_customer_by_id(customer_id, require_business_id(user))
     if not customer: raise HTTPException(404, "Customer not found")
-    msgs = crud.get_messages_by_customer(customer_id, limit=limit, offset=offset)
+    msgs = crud.get_messages_by_customer(customer_id, limit=limit, offset=offset, business_id=require_business_id(user))
     return {"customer_id": customer_id, "phone": customer["phone"],
             "total_fetched": len(msgs), "limit": limit, "offset": offset, "messages": msgs}
 
 
 @router.post("/chat/read/{customer_id}")
 def mark_read(customer_id: int, user=Depends(get_current_user)):
-    customer = crud.get_customer_by_id(customer_id, user["business_id"])
+    customer = crud.get_customer_by_id(customer_id, require_business_id(user))
     if not customer: raise HTTPException(404, "Customer not found")
-    crud.mark_messages_read(customer_id, user["business_id"])
+    crud.mark_messages_read(customer_id, require_business_id(user))
     return {"ok": True, "customer_id": customer_id}
 
 
@@ -167,7 +168,7 @@ class ChatSendRequest(BaseModel):
 
 @router.post("/chat/send")
 async def chat_send(body: ChatSendRequest, user=Depends(require_business)):
-    bid      = user["business_id"]
+    bid      = require_business_id(user)
     customer = crud.get_customer_by_id(body.customer_id, bid)
     # Shared number: only resolved when BOTH businesses are shared-number
     # tenants, never for a business on its own dedicated number.
@@ -240,7 +241,7 @@ async def chat_send(body: ChatSendRequest, user=Depends(require_business)):
 def handoff_pending(user=Depends(require_business)):
     from workflows.human_handoff import get_pending_handoffs
     # Strict isolation: only this business's handoffs
-    return get_pending_handoffs(user["business_id"])
+    return get_pending_handoffs(require_business_id(user))
 
 
 @router.get("/chat/unanswered")
@@ -249,7 +250,7 @@ def unanswered_messages(minutes: int = Query(60, ge=5, le=240), user=Depends(req
     failed send). Scoped to the caller's business; lets the owner follow up by hand."""
     from datetime import datetime, timezone
     rows = crud.messages.get_unanswered_inbound(
-        max_age_minutes=minutes, min_age_minutes=3, limit=100, business_id=user["business_id"])
+        max_age_minutes=minutes, min_age_minutes=3, limit=100, business_id=require_business_id(user))
     now = datetime.now(timezone.utc)
     out = []
     for r in rows:
@@ -319,7 +320,7 @@ def _handoff_get_customer(customer_id: int, bid: int, agent_user: dict, action: 
 
 @router.post("/chat/handoff/{customer_id}/request")
 async def handoff_request(customer_id: int, user=Depends(require_business)):
-    bid      = user["business_id"]
+    bid      = require_business_id(user)
     customer = _handoff_get_customer(customer_id, bid, user, action="request")
 
     from workflows.human_handoff import notify_dashboard, handoff_acknowledgement
@@ -410,7 +411,7 @@ async def handoff_request_with_reason(
     selected reason and priority in carts.state_data for display in the
     conversation summary and handoff queue.
     """
-    bid      = user["business_id"]
+    bid      = require_business_id(user)
     customer = _handoff_get_customer(customer_id, bid, user, action="request-with-reason")
 
     from workflows.human_handoff import notify_dashboard, handoff_acknowledgement
@@ -495,7 +496,7 @@ async def handoff_request_with_reason(
 
 @router.post("/chat/handoff/{customer_id}/release")
 async def handoff_release(customer_id: int, user=Depends(require_business)):
-    bid      = user["business_id"]
+    bid      = require_business_id(user)
     customer = _handoff_get_customer(customer_id, bid, user, action="release")
 
     from workflows.human_handoff import clear_handoff_flag, ai_resumed_message
@@ -540,22 +541,22 @@ async def delete_conversation(customer_id: int, user=Depends(require_business)):
     chat_messages has no customer_id column, only phone + business_id).
     Does NOT touch orders, CRM, customer memory, or analytics.
     """
-    bid      = user["business_id"]
+    bid      = require_business_id(user)
     customer = crud.get_customer_by_id(customer_id, bid)
     if not customer: raise HTTPException(404, f"Customer {customer_id} not found")
     phone    = customer.get("phone", "")
     try:
         from core.db import supabase as _sb
-        _sb.table("messages").delete().eq("customer_id", customer_id).eq("business_id", bid).execute()
+        scope(_sb.table("messages").delete().eq("customer_id", customer_id), bid).execute()
         # chat_messages has no customer_id column — match by phone + business_id instead
         if phone:
             try:
-                _sb.table("chat_messages").delete().eq("phone", phone).eq("business_id", bid).execute()
+                scope(_sb.table("chat_messages").delete().eq("phone", phone), bid).execute()
             except Exception as exc:
                 log.debug("delete_conversation: chat_messages cleanup failed (non-fatal): %s", exc)
         # Reset unread count on the customer record
         try:
-            _sb.table("customers").update({"unread_count": 0}).eq("id", customer_id).eq("business_id", bid).execute()
+            scope(_sb.table("customers").update({"unread_count": 0}).eq("id", customer_id), bid).execute()
         except Exception as _swallowed_exc:
             from core.safelog import swallow as _swallow; _swallow(__name__, _swallowed_exc)
         return {"ok": True, "customer_id": customer_id, "message": "Conversation deleted"}
@@ -566,16 +567,16 @@ async def delete_conversation(customer_id: int, user=Depends(require_business)):
 
 @router.delete("/chat/messages/{message_id}")
 def delete_single_message(message_id: int, user=Depends(require_business)):
-    deleted = crud.delete_message(message_id, user["business_id"])
+    deleted = crud.delete_message(message_id, require_business_id(user))
     if not deleted: raise HTTPException(404, "Message not found or access denied")
     return {"ok": True, "deleted_id": message_id}
 
 
 @router.delete("/chat/clear/{customer_id}")
 def clear_conversation(customer_id: int, user=Depends(require_business)):
-    customer = crud.get_customer_by_id(customer_id, user["business_id"])
+    customer = crud.get_customer_by_id(customer_id, require_business_id(user))
     if not customer: raise HTTPException(404, "Customer not found")
-    count = crud.clear_customer_messages(customer_id, user["business_id"])
+    count = crud.clear_customer_messages(customer_id, require_business_id(user))
     return {"ok": True, "customer_id": customer_id, "deleted": count}
 
 
@@ -583,14 +584,14 @@ def clear_conversation(customer_id: int, user=Depends(require_business)):
 
 @router.get("/cart/{phone}")
 def get_cart(phone: str, user=Depends(require_business)):
-    cart  = crud.get_cart(phone, user["business_id"])
+    cart  = crud.get_cart(phone, require_business_id(user))
     total = sum(i["qty"] * float(i["price"]) for i in cart)
     return {"phone": phone, "items": cart, "total": round(total, 2), "count": len(cart)}
 
 
 @router.delete("/cart/{phone}")
 def clear_cart(phone: str, user=Depends(require_business)):
-    crud.clear_cart(phone, user["business_id"])
+    crud.clear_cart(phone, require_business_id(user))
     return {"ok": True, "phone": phone, "message": "Cart cleared"}
 
 
@@ -908,6 +909,24 @@ async def paypal_webhook(request: Request):
                             order["id"], order.get("payment_status"))
                 order = None
             if order:
+                # Same binding as the refund branch: the PayPal order must be the one stored on the order.
+                related = (resource.get("supplementary_data", {}) or {}).get("related_ids", {}) or {}
+                pp_id   = related.get("order_id", "")
+                if not pp_id:
+                    for link in resource.get("links", []) or []:
+                        href = str(link.get("href", ""))
+                        if "/v2/checkout/orders/" in href:
+                            pp_id = href.rstrip("/").split("/")[-1]
+                            break
+                _stored_pp = (order.get("paypal_order_id") or "").strip()
+                if _stored_pp and pp_id and _stored_pp != pp_id:
+                    log.error("paypal_webhook: DENIED event does not belong to order %s", order["id"])
+                    return {"status": "error", "detail": "PayPal order does not match this order"}
+                if crud.payment_blocked(order):
+                    # Cancelled or refunded orders stay closed: no status overwrite, no "try again" message.
+                    log.warning("paypal_webhook: DENIED event for closed order %s - ignored", order["id"])
+                    order = None
+            if order:
                 crud.update_order_payment(order["id"], order["business_id"], {"payment_status": "payment_failed"})
                 await _notify_customer_payment(order,
                     f"❌ *PayPal payment failed.*\n\nYour payment for *ORDER-{order['id']}* was declined.\n\nPlease try again or choose a different payment method.\nType *checkout* to try again."
@@ -1001,7 +1020,7 @@ async def manual_payment_confirm(request: Request, user=Depends(require_not_impe
         or f"ORDER-{order_id}"
     order = get_order(order_id)
     if not order: raise HTTPException(404, f"Order {order_id} not found")
-    if order.get("business_id") != user["business_id"]: raise HTTPException(403, "Access denied")
+    if order.get("business_id") != require_business_id(user): raise HTTPException(403, "Access denied")
     if crud.payment_blocked(order):
         raise HTTPException(409, f"Order {order_id} is {order.get('status') or order.get('payment_status')} "
                                  "and cannot be marked as paid")
@@ -1015,31 +1034,31 @@ async def manual_payment_confirm(request: Request, user=Depends(require_not_impe
     _sent_cur = str(body.get("currency") or "").strip().upper()
     if _sent_cur:
         from services.money import resolve_order_currency
-        _stored_cur = str(resolve_order_currency(order, crud.get_business_by_id(user["business_id"]))[0] or "").upper()
+        _stored_cur = str(resolve_order_currency(order, crud.get_business_by_id(require_business_id(user)))[0] or "").upper()
         if _stored_cur and _sent_cur != _stored_cur:
             raise HTTPException(409, "The currency does not match this order. Refresh the order and try again.")
     amount = 0.0     # customer text always shows the stored total in the order's own currency
     # Atomic "mark paid once", like the PayPal and payment-webhook paths: a double click (or a
     # retried request) must not re-run the side effects or notify the customer twice.
     try:
-        _claimed = crud.claim_order_paid(order_id, user["business_id"], {"payment_reference": reference})
+        _claimed = crud.claim_order_paid(order_id, require_business_id(user), {"payment_reference": reference})
     except Exception:
         raise HTTPException(503, "Temporary error - please retry")
     if not _claimed:
         # Already paid: no second customer message and no second memory sync, but if an earlier
         # attempt marked the payment and then failed to advance the order status, finish that now.
-        try: update_order_status_supabase(order_id, "paid", business_id=user["business_id"])
+        try: update_order_status_supabase(order_id, "paid", business_id=require_business_id(user))
         except Exception as _swallowed_exc: from core.safelog import swallow as _swallow; _swallow(__name__, _swallowed_exc)
         return {"ok": True, "order_id": order_id, "reference": reference,
                 "message": "Order was already marked as paid."}
-    try: update_order_status_supabase(order_id, "paid", business_id=user["business_id"])
+    try: update_order_status_supabase(order_id, "paid", business_id=require_business_id(user))
     except Exception as _swallowed_exc: from core.safelog import swallow as _swallow; _swallow(__name__, _swallowed_exc)
     # Sync customer memory — update order_count + total_spent
     try:
         from workflows.order_lifecycle import _sync_user_memory_after_order
         _phone = order.get("customer_phone", "")
         if _phone:
-            _sync_user_memory_after_order(user["business_id"], _phone)
+            _sync_user_memory_after_order(require_business_id(user), _phone)
     except Exception as _me:
         log.debug("memory sync on manual confirm: %s", _me)
     await _notify_customer_payment(order,
@@ -1070,7 +1089,7 @@ async def close_conversation(
 
     Does NOT delete messages. Does NOT affect orders.
     """
-    bid      = user["business_id"]
+    bid      = require_business_id(user)
     agent    = user.get("username", "Agent")
     customer = crud.get_customer_by_id(customer_id, bid)
     if not customer and _cross_tenant_reply_enabled():
@@ -1159,7 +1178,7 @@ def close_info(customer_id: int, user=Depends(require_business)):
     Used by the inbox header to show the 'Closed By / Closed At' badge.
     Returns null fields if the conversation has not been closed.
     """
-    bid      = user["business_id"]
+    bid      = require_business_id(user)
     customer = crud.get_customer_by_id(customer_id, bid)
     if not customer:
         raise HTTPException(404, "Customer not found")

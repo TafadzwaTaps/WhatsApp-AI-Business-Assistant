@@ -1,5 +1,7 @@
 # Meta Graph API: centralisation and upgrade plan (2026-11-20)
 
+> **Update 2026-12-13:** the code default is now `v25.0` (working tree; not deployed). The status line and the default/rollback statements below describe the 2026-11-20 state. Current rollout and rollback: `P0_GRAPH_API.md`.
+
 Status: **code centralised and tested with mocks; the DEPLOYED VERSION IS UNCHANGED (default `v18.0`). Nothing was upgraded. No live Meta call was made.**
 
 ## 1. What Meta's official documentation says (read 2026-11-20)

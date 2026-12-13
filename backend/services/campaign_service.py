@@ -448,6 +448,7 @@ FAILURE_DETAILS = {
     "send_cap": "The per-run template limit was reached before anyone could be sent a message.",
     "partial": "Some recipients were sent the message; others were skipped or failed.",
     "restricted": "Campaign sending was restricted for this account, so not everyone was sent this campaign.",
+    "plan_required": "This campaign was not sent because the plan needed for campaigns was not active at the scheduled time. Renew the plan and schedule it again.",
 }
 _REASON_TO_CODE = {"window": "window_closed", "rate_limit": "rate_limited", "template": "template_error",
                    "recipient": "recipient_invalid", "opt_out": "opted_out", "meta": "meta_error",

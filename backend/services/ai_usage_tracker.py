@@ -78,9 +78,10 @@ def record_customer_llm_call(session: dict) -> dict:
 
 def business_llm_quota_ok(business_id: int) -> bool:
     """True if this business is still under its plan's daily AI-request
-    cap. Fails OPEN (returns True) on any error — a broken usage-tracking
-    table or plan lookup must never itself become a customer-facing
-    outage."""
+    cap. Fails CLOSED (returns False) on any error: the caller then uses the
+    deterministic rule-based path, so customers still get answers but no
+    unverified LLM spend happens (consistent with plan_guard's degraded
+    behaviour)."""
     try:
         from core.plan_guard import check_ai_usage_limit
         if check_ai_usage_limit(business_id) is None:
@@ -89,8 +90,8 @@ def business_llm_quota_ok(business_id: int) -> bool:
         emit("ai_quota_reached", business_id=business_id)
         return False
     except Exception as exc:
-        log.warning("business_llm_quota_ok: check failed for biz %s (%s) — allowing", business_id, exc)
-        return True
+        log.warning("business_llm_quota_ok: check failed for biz %s (%s) — denying LLM, rule-based path", business_id, type(exc).__name__)
+        return False
 
 
 def should_call_llm(business_id: int, session: dict) -> tuple:

@@ -1,4 +1,4 @@
-"""Stage 2: one Graph API version setting (WA_GRAPH_VERSION), default unchanged (v18.0), and every call site honours it.
+"""Stage 2: one Graph API version setting (WA_GRAPH_VERSION), default v25.0, and every call site honours it.
 All HTTP is mocked; nothing reaches Meta."""
 import asyncio
 import os
@@ -14,10 +14,10 @@ def _versioned(monkeypatch, value):
         monkeypatch.delenv("WA_GRAPH_VERSION", raising=False)
     else:
         monkeypatch.setenv("WA_GRAPH_VERSION", value)
-    return value or "v18.0"
+    return value or "v25.0"
 
 
-CASES = [None, "v24.0", "v27.0"]
+CASES = [None, "v18.0", "v24.0", "v27.0"]
 
 
 def test_no_graph_version_is_hard_coded_outside_the_central_module():
@@ -32,17 +32,17 @@ def test_no_graph_version_is_hard_coded_outside_the_central_module():
     assert offenders == []
 
 
-def test_the_default_is_the_currently_deployed_version_and_reads_from_one_place(monkeypatch):
+def test_the_default_version_is_read_from_one_place(monkeypatch):
     from core import wa_version
     monkeypatch.delenv("WA_GRAPH_VERSION", raising=False)
-    assert wa_version.DEFAULT_GRAPH_VERSION == "v18.0" and wa_version.graph_version() == "v18.0"
+    assert wa_version.DEFAULT_GRAPH_VERSION == "v25.0" and wa_version.graph_version() == "v25.0"
 
 
 @pytest.mark.parametrize("bad", ["", "24.0", "v24", "latest", "v24.0/x", "../v24.0", "V24.0", "v2400.0", "v24.0 beta"])
 def test_invalid_settings_fall_back_to_the_default(monkeypatch, bad):
     from core import wa_version
     monkeypatch.setenv("WA_GRAPH_VERSION", bad)
-    assert wa_version.graph_version() == "v18.0"
+    assert wa_version.graph_version() == "v25.0"
 
 
 class _Resp:
@@ -190,4 +190,4 @@ def test_the_version_is_read_on_every_call_so_a_rollback_needs_no_deploy(monkeyp
     a = graph_url("1/messages")
     monkeypatch.delenv("WA_GRAPH_VERSION")
     b = graph_url("1/messages")
-    assert "v24.0" in a and "v18.0" in b
+    assert "v24.0" in a and "v25.0" in b

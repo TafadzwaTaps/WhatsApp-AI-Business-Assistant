@@ -109,7 +109,13 @@ def get_client_ip(request) -> str:
     second-to-last value instead — see TRUSTED_PROXY_DEPTH below.
     """
     import os, hmac
-    trusted_proxy_depth = int(os.getenv("TRUSTED_PROXY_DEPTH", "1"))
+    # A malformed or out-of-range value used to raise here (ValueError, or IndexError for 0), which
+    # rate_limit() swallowed, silently DISABLING every IP limit. Fall back to 1 (Render's single hop).
+    try:
+        trusted_proxy_depth = int(os.getenv("TRUSTED_PROXY_DEPTH", "1"))
+    except (TypeError, ValueError):
+        trusted_proxy_depth = 1
+    trusted_proxy_depth = min(max(trusted_proxy_depth, 1), 10)
 
     # Cloudflare in front of Render: our Cloudflare Worker stamps every request
     # with X-WZ-Edge = EDGE_SHARED_SECRET. Only when that secret matches do we
@@ -138,12 +144,13 @@ def get_client_ip(request) -> str:
 
 # ── Optional shared storage (survives restarts, works across instances) ─────
 # Enable with env RATE_LIMIT_BACKEND=supabase after running
-# backend/sql/rate_limit_shared.sql in Supabase. If the database call fails
+# backend/migrations/20261213_02_rate_limit_shared.sql in Supabase. If the database call fails
 # (or the table is missing) we silently fall back to the in-memory counters
 # below, and retry the shared store after a short pause — so enabling this
 # can never take the API down.
 _SHARED_SKIP = {"webhook", "ai_reply"}   # high-volume: keep in memory only
 _shared_down_until = 0.0
+_last_limiter_error_log = 0.0
 
 
 def _shared_enabled() -> bool:
@@ -157,13 +164,25 @@ def _shared_mark_down(exc) -> None:
     log.warning("rate_limit: shared store unavailable, using in-memory for 60s: %s", exc)
 
 
+def _shared_key(key: str) -> str:
+    """Bound a key for the shared store. Keys carry client-controlled text (username, IP), so an
+    over-long key is hashed rather than cut (cutting let different accounts share a counter), and
+    so is one Postgres cannot store (NUL, lone surrogate): the RPC error would otherwise switch
+    the shared store off for every caller."""
+    raw = key.encode("utf-8", "surrogatepass")
+    safe = raw.decode("utf-8", "replace").replace("\x00", "?")
+    if safe == key and len(key) <= 200:
+        return key
+    return f"{safe[:135]}#{hashlib.sha256(raw).hexdigest()}"
+
+
 def _shared_hit(key: str, window: int):
     """Atomically count a hit; returns the count in the current window, or None."""
     if not _shared_enabled():
         return None
     try:
         from core.db import supabase
-        res = supabase.rpc("rl_hit", {"p_key": key[:200], "p_window": int(window)}).execute()
+        res = supabase.rpc("rl_hit", {"p_key": _shared_key(key), "p_window": int(window)}).execute()
         d = res.data
         return int(d[0] if isinstance(d, list) and d else d)
     except Exception as exc:
@@ -176,7 +195,7 @@ def _shared_peek(key: str, window: int):
         return None
     try:
         from core.db import supabase
-        res = supabase.rpc("rl_peek", {"p_key": key[:200], "p_window": int(window)}).execute()
+        res = supabase.rpc("rl_peek", {"p_key": _shared_key(key), "p_window": int(window)}).execute()
         d = res.data
         return int(d[0] if isinstance(d, list) and d else d)
     except Exception as exc:
@@ -189,7 +208,7 @@ def _shared_clear(key: str) -> None:
         return
     try:
         from core.db import supabase
-        supabase.rpc("rl_clear", {"p_key": key[:200]}).execute()
+        supabase.rpc("rl_clear", {"p_key": _shared_key(key)}).execute()
     except Exception as exc:
         _shared_mark_down(exc)
 
@@ -222,7 +241,13 @@ def rate_limit(
     except RateLimitExceeded:
         raise
     except Exception as exc:
-        # Rate limiter must never crash the endpoint
+        # Rate limiter must never crash the endpoint. Fail open for THIS request only, but make it
+        # visible (type only, at most once a minute): a persistent failure here means no limiting.
+        global _last_limiter_error_log
+        _t = time.time()
+        if _t - _last_limiter_error_log >= 60:
+            _last_limiter_error_log = _t
+            log.warning("rate_limit internal error (request not limited): %s", type(exc).__name__)
         log.debug("rate_limit error (non-fatal): %s", exc)
 
 

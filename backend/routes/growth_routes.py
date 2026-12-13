@@ -461,6 +461,57 @@ def _claim_scheduled_campaign(supabase, campaign_id) -> bool:
         return False
 
 
+_LAPSED_EXPIRE_DAYS = 7          # a campaign this overdue is not sent if the plan is restored later
+
+
+def _campaign_entitlement(business_id) -> str:
+    """'ok' | 'lapsed' | 'retry' for a scheduled campaign about to be sent. Uses plan_guard read-only.
+    lapsed: expired trial / cancelled / unpaid beyond grace (below GROWTH, or restricted after the trial
+    grace window). retry: the plan could not be verified (fail closed: nothing is sent, row left pending)."""
+    try:
+        from core import plan_guard as pg
+        info = pg._get_business_plan(business_id)
+        if info.get("lookup_failed"):
+            return "retry"
+        tier = pg._normalise_tier(info.get("tier"), info.get("billing_status"), info.get("trial_ends_at"))
+        if not pg._meets_plan(tier, "GROWTH"):
+            return "lapsed"
+        access = pg.get_access_status(business_id)
+        if access.get("lookup_failed"):
+            return "retry"
+        return "lapsed" if access.get("restricted") else "ok"
+    except Exception as exc:
+        log.warning("campaign entitlement check failed biz=%s: %s", business_id, type(exc).__name__)
+        return "retry"
+
+
+def _expire_lapsed_campaign(supabase, campaign) -> None:
+    """A campaign whose plan has lapsed stays 'pending' (it goes out by itself if the plan is restored
+    soon). Once it is more than _LAPSED_EXPIRE_DAYS overdue it is marked 'failed' (plan_required), never
+    deleted, so a long-stale message is not suddenly sent after a renewal. Best effort; never raises."""
+    try:
+        from datetime import timedelta
+        raw = str(campaign.get("scheduled_at") or "").replace("Z", "+00:00")
+        due = datetime.fromisoformat(raw)
+        if due.tzinfo is None:
+            due = due.replace(tzinfo=timezone.utc)
+        if datetime.now(timezone.utc) - due < timedelta(days=_LAPSED_EXPIRE_DAYS):
+            return
+        from services.campaign_service import FAILURE_DETAILS
+        upd = {"status": "failed", "sent_at": datetime.now(timezone.utc).isoformat()}
+        q = lambda row: (supabase.table("scheduled_campaigns").update(row)
+                         .eq("id", campaign["id"]).eq("business_id", campaign["business_id"])
+                         .eq("status", "pending").is_("sent_at", "null").execute())
+        try:
+            q({**upd, "outcome": "failed", "failure_code": "plan_required",
+               "failure_detail": FAILURE_DETAILS["plan_required"]})
+        except Exception:                                   # failure-info columns not applied
+            q(upd)
+        log.info("scheduled campaign %s: plan lapsed, marked failed (plan_required)", campaign["id"])
+    except Exception as exc:
+        log.warning("expire lapsed campaign skipped: %s", type(exc).__name__)
+
+
 def _fail_stalled_campaigns(supabase) -> int:
     """A campaign stuck in 'processing' longer than _STALLED_CLAIM_MINUTES was interrupted
     mid-send. It is NOT re-sent (some recipients already got it and a retry would message them
@@ -514,7 +565,9 @@ async def run_scheduled_campaigns(request: Request):
     skipped_claimed = 0
     skipped_unverified = 0
     skipped_restricted = 0
-    stalled = _fail_stalled_campaigns(supabase)
+    skipped_plan_lapsed = 0
+    skipped_plan_unverified = 0
+    stalled =_fail_stalled_campaigns(supabase)
 
     try:
         res = (
@@ -547,6 +600,16 @@ async def run_scheduled_campaigns(request: Request):
         from services.restrictions import feature_blocked
         if feature_blocked(bid, "campaigns"):
             skipped_restricted += 1
+            continue
+
+        # Entitlement at SEND time (creation required GROWTH, but the plan may have lapsed since).
+        verdict = _campaign_entitlement(bid)
+        if verdict == "retry":                       # plan could not be verified: send nothing, stay pending
+            skipped_plan_unverified += 1
+            continue
+        if verdict == "lapsed":
+            skipped_plan_lapsed += 1
+            _expire_lapsed_campaign(supabase, campaign)
             continue
 
         # Claim BEFORE sending: another run (retry, deploy overlap) or an earlier crashed run
@@ -610,6 +673,8 @@ async def run_scheduled_campaigns(request: Request):
         "skipped_already_claimed": skipped_claimed,
         "skipped_unverified_email": skipped_unverified,
         "skipped_restricted": skipped_restricted,
+        "skipped_plan_lapsed": skipped_plan_lapsed,
+        "skipped_plan_unverified": skipped_plan_unverified,
         "interrupted_marked_failed": stalled,
         "results": results,
     }
