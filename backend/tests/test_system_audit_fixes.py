@@ -312,6 +312,7 @@ def test_scheduled_run_sends_when_claim_succeeds(monkeypatch):
     import routes.growth_routes as gr
     import services.campaign_service as cs
     calls = {"run": 0}
+    monkeypatch.setattr(gr, "_campaign_entitlement", lambda _b: "ok")
 
     class _CS:
         @staticmethod

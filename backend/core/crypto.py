@@ -26,7 +26,11 @@ PRODUCTION RULES (read before touching this file):
 Generate a key ONCE and store it permanently in Render env vars:
   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 
-NEVER rotate the key without first decrypting and re-encrypting all tokens.
+Rotation: set FERNET_KEYS=<new>,<old> (newest first). Old ciphertext still
+decrypts; new writes use the first key. Then re-encrypt stored secrets with
+scripts/reencrypt_secrets.py and only afterwards retire the old key.
+See docs/ai-development/P0_ENCRYPTION_KEY_ROTATION.md.
+FERNET_KEYS takes precedence over FERNET_KEY when both are set.
 """
 
 import os
@@ -34,7 +38,7 @@ import base64
 import logging
 import sys
 
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -52,17 +56,56 @@ class TokenDecryptionError(RuntimeError):
 
 # ─── Startup key validation ────────────────────────────────────────────────────
 
-def _bootstrap() -> Fernet:
-    """
-    Load FERNET_KEY from the environment and validate it.
+def _fatal(msg: str) -> None:
+    log.critical("❌  STARTUP FAILURE — crypto.py\n%s", msg)
+    sys.exit(1)
 
+
+def _validate_key(raw: str, label: str) -> Fernet:
+    """Validate one key and return a Fernet. Never echoes key material."""
+    try:
+        # Add padding before decoding to be lenient about trailing '='
+        decoded = base64.urlsafe_b64decode(raw + "==")
+    except Exception:
+        _fatal(f"{label} is not valid URL-safe base64.")
+    if len(decoded) != 32:
+        _fatal(
+            f"{label} decoded to {len(decoded)} bytes — must be exactly 32.\n"
+            "  The key is probably truncated or copied incorrectly.\n"
+            "  Generate a fresh one with the command above."
+        )
+    try:
+        return Fernet(raw.encode())
+    except Exception:
+        _fatal(f"{label} was rejected by the Fernet library.")
+
+
+def _bootstrap() -> MultiFernet:
+    """
+    Load the key list from the environment and validate every key.
+
+    Source order:
+      1. FERNET_KEYS — comma-separated, NEWEST FIRST (rotation mode).
+      2. FERNET_KEY  — single key (original behaviour).
+
+    New encryptions use the first key; decryption tries every key in order.
     Calls sys.exit(1) on any problem so Render's deploy pipeline shows the
     failure immediately rather than letting the app limp along with broken
     token handling.
     """
-    raw = os.getenv("FERNET_KEY", "").strip()
+    global _keys
+    multi = os.getenv("FERNET_KEYS", "").strip()
+    if multi:
+        parts = [p.strip() for p in multi.split(",")]
+        if any(not p for p in parts):
+            _fatal("FERNET_KEYS contains an empty entry (check for stray commas).")
+        label = "FERNET_KEYS entry"
+    else:
+        single = os.getenv("FERNET_KEY", "").strip()
+        parts = [single] if single else []
+        label = "FERNET_KEY"
 
-    if not raw:
+    if not parts:
         _fatal(
             "FERNET_KEY is not set in the environment.\n"
             "\n"
@@ -77,35 +120,24 @@ def _bootstrap() -> Fernet:
             "  ➜  For local dev, add to .env:\n"
             "       FERNET_KEY=<paste key here>\n"
             "\n"
-            "  ⚠  Never change this key after tokens are stored in the DB.\n"
-            "     Changing it corrupts ALL saved WhatsApp tokens."
+            "  ⚠  Do not swap the key after tokens are stored in the DB — use\n"
+            "     FERNET_KEYS (newest first) to rotate. See\n"
+            "     docs/ai-development/P0_ENCRYPTION_KEY_ROTATION.md"
         )
 
-    # Validate: URL-safe base64 that decodes to exactly 32 bytes
-    try:
-        # Add padding before decoding to be lenient about trailing '='
-        decoded = base64.urlsafe_b64decode(raw + "==")
-        if len(decoded) != 32:
-            _fatal(
-                f"FERNET_KEY decoded to {len(decoded)} bytes — must be exactly 32.\n"
-                "  The key is probably truncated or copied incorrectly.\n"
-                "  Generate a fresh one with the command above."
-            )
-    except Exception as exc:
-        _fatal(f"FERNET_KEY is not valid URL-safe base64: {exc}")
+    instances = []
+    for i, raw in enumerate(parts, start=1):
+        instances.append(_validate_key(raw, f"{label} #{i}" if multi else label))
 
-    instance = Fernet(raw.encode())
-    log.info("FERNET_KEY loaded")
-    return instance
+    _keys = instances
+    log.info("Fernet key(s) loaded: %d", len(instances))
+    return MultiFernet(instances)
 
 
-def _fatal(msg: str) -> None:
-    log.critical("❌  STARTUP FAILURE — crypto.py\n%s", msg)
-    sys.exit(1)
-
+_keys: list = []
 
 # Module-level singleton — created once, shared by every import
-_fernet: Fernet = _bootstrap()
+_fernet: MultiFernet = _bootstrap()
 
 
 # ─── Public helpers ────────────────────────────────────────────────────────────
@@ -183,18 +215,63 @@ def decrypt_token(ciphertext: str, *, allow_plaintext: bool = True) -> str:
     except InvalidToken:
         raise TokenDecryptionError(
             "Fernet InvalidToken — the ciphertext cannot be decrypted with "
-            "the current FERNET_KEY.\n"
-            f"  Ciphertext prefix : {ciphertext[:16]}…\n"
-            "  Most likely cause : FERNET_KEY was changed, regenerated, or "
-            "not persisted between Render deployments.\n"
-            "  Fix               : Ensure the SAME FERNET_KEY value is set "
-            "permanently in Render → Environment.  Then re-enter your "
-            "WhatsApp token in Settings → it will be re-encrypted with the "
-            "current key."
+            "any configured Fernet key.\n"
+            "  Most likely cause : the key was changed, regenerated, or not "
+            "persisted between Render deployments (or the old key was "
+            "retired before re-encryption finished).\n"
+            "  Fix               : Restore the previous key in FERNET_KEYS "
+            "(newest first), or re-enter the WhatsApp token in Settings so it "
+            "is re-encrypted with the current key."
         ) from None
 
     except Exception as exc:
-        raise TokenDecryptionError(f"Unexpected decryption error: {exc}") from exc
+        # Type name only: exception text could echo ciphertext/plaintext.
+        raise TokenDecryptionError(
+            f"Unexpected decryption error ({type(exc).__name__})."
+        ) from None
+
+
+def needs_reencrypt(value: str) -> bool:
+    """
+    True if *value* is a non-empty secret that is NOT already encrypted with
+    the newest key (legacy plaintext, or ciphertext from an older key).
+    Raises TokenDecryptionError if the value is encrypted with an unknown key.
+    """
+    if not value:
+        return False
+    if not is_encrypted(value):
+        return True
+    try:
+        _keys[0].decrypt(value.encode())
+        return False
+    except InvalidToken:
+        pass
+    # Encrypted but not under the newest key: confirm an older key works.
+    decrypt_token(value, allow_plaintext=False)
+    return True
+
+
+def reencrypt_token(value: str) -> str:
+    """
+    Return *value* encrypted with the NEWEST key.
+
+    - empty/None          -> ""
+    - legacy plaintext    -> encrypted with newest key
+    - ciphertext (any configured key) -> decrypted and re-encrypted with newest
+    Raises TokenDecryptionError if the ciphertext matches no configured key.
+    Never logs or includes plaintext/key material in errors.
+    """
+    if not value:
+        return ""
+    if not is_encrypted(value):
+        return _fernet.encrypt(value.encode()).decode()
+    try:
+        return _fernet.rotate(value.encode()).decode()
+    except InvalidToken:
+        raise TokenDecryptionError(
+            "Fernet InvalidToken — cannot re-encrypt: ciphertext matches no "
+            "configured Fernet key."
+        ) from None
 
 
 def safe_decrypt_token(ciphertext: str) -> str:

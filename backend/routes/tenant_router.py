@@ -224,10 +224,18 @@ def parse_business_selection(text: str, businesses: list[dict]) -> Optional[dict
         if biz["name"].lower() == t_lower:
             return biz
 
-    # Partial / starts-with match
-    for biz in businesses:
-        if biz["name"].lower().startswith(t_lower) or t_lower in biz["name"].lower():
-            return biz
+    # Partial / starts-with match. P0 tenant: a partial match must be unambiguous and at least 3
+    # characters, otherwise an ordinary first message ("hi", "a") would silently pick the first
+    # business whose name happens to contain it and every later order would go to that business.
+    if len(t_lower) >= 3:
+        partial = [b for b in businesses
+                   if b["name"].lower().startswith(t_lower) or t_lower in b["name"].lower()]
+        if len(partial) == 1:
+            return partial[0]
+        if len(partial) > 1:
+            return None
+    elif len(t_lower) < 3:
+        return None
 
     # Fuzzy match via rapidfuzz if available
     try:

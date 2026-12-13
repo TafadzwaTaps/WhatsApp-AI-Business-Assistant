@@ -10,7 +10,13 @@ import services.trials as trials
 from test_security_containment import _bearer, app_client, db  # noqa: F401  (fixtures)
 
 URL = "/admin/saas/tenants/{}/extend-trial"
+# Only for seeding rows. It is read at import time, so never compare "today + N days" results against it:
+# a long suite run puts minutes between import and test. Use _utcnow() around the call instead.
 NOW = dt.datetime.now(dt.timezone.utc)
+
+
+def _utcnow():
+    return dt.datetime.now(dt.timezone.utc)
 
 
 def _row(db, business_id=7):
@@ -30,7 +36,7 @@ def test_an_active_trial_is_extended_from_its_current_end(app_client, db):
     _row(db).update(billing_status="trialing", trial_ends_at=(NOW + dt.timedelta(days=5)).isoformat())
     r = _extend(app_client, days=14)
     assert r.status_code == 200, r.text
-    assert abs((_end(db) - (NOW + dt.timedelta(days=19))).total_seconds()) < 60
+    assert _end(db) == NOW + dt.timedelta(days=19)          # current end + 14, independent of the clock
     assert r.json()["stripe_synced"] is False
     audit, = [a for a in db.rows("admin_audit_logs") if a["action"] == "business.trial_extended"]
     assert audit["reason"] == "customer needs more time" and audit["business_id"] == 7
@@ -39,8 +45,10 @@ def test_an_active_trial_is_extended_from_its_current_end(app_client, db):
 
 def test_an_expired_trial_restarts_from_today(app_client, db):
     _row(db).update(billing_status="expired", trial_ends_at=(NOW - dt.timedelta(days=40)).isoformat())
+    before = _utcnow()
     assert _extend(app_client, days=7).status_code == 200
-    assert abs((_end(db) - (NOW + dt.timedelta(days=7))).total_seconds()) < 60
+    after = _utcnow()
+    assert before + dt.timedelta(days=7) <= _end(db) <= after + dt.timedelta(days=7)
     assert _row(db)["billing_status"] == "trialing"
 
 

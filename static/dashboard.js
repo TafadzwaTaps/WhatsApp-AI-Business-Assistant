@@ -1155,13 +1155,13 @@ async function loadAdminUsage() {
   try {
     const msg = await apiFetch(`${ROUTES.usageMessages}?days=7`);
     if (msgSummary) msgSummary.innerHTML =
-      `<strong style="color:var(--text);">${msg.total_messages ?? 0}</strong> messages —
-       ${msg.incoming ?? 0} in / ${msg.outgoing ?? 0} out${msg.sample_capped ? ' (capped sample)' : ''}`;
+      `<strong style="color:var(--text);">${escHtml(msg.total_messages ?? 0)}</strong> messages —
+       ${escHtml(msg.incoming ?? 0)} in / ${escHtml(msg.outgoing ?? 0)} out${msg.sample_capped ? ' (capped sample)' : ''}`;
     if (msgTop) {
       const top = msg.top_businesses || [];
       msgTop.innerHTML = top.length
         ? top.map(b => `<div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:11px;">
-            <span>${escHtml(b.name||('#'+b.business_id))}</span><span style="color:var(--text-dim);">${b.messages}</span>
+            <span>${escHtml(b.name||('#'+b.business_id))}</span><span style="color:var(--text-dim);">${escHtml(b.messages)}</span>
           </div>`).join('')
         : `<div class="empty" style="padding:4px 0;">No message activity in this window.</div>`;
     }
@@ -1175,7 +1175,7 @@ async function loadAdminUsage() {
       apiFetch(ROUTES.usageLimits),
     ]);
     if (aiSummary) aiSummary.innerHTML = ai.tracking_available
-      ? `<strong style="color:var(--text);">${ai.total_requests ?? 0}</strong> AI requests —
+      ? `<strong style="color:var(--text);">${escHtml(ai.total_requests ?? 0)}</strong> AI requests —
          ${(ai.total_tokens||0).toLocaleString()} tokens — $${(ai.total_estimated_cost||0).toFixed(4)} est. cost`
       : `<span style="color:var(--amber);">⚠️ ${escHtml(ai.note || 'AI usage tracking not available yet')}</span>`;
     if (aiTop) {
@@ -1183,7 +1183,7 @@ async function loadAdminUsage() {
       aiTop.innerHTML = top.length
         ? top.map(b => `<div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:11px;">
             <span>${escHtml(b.name||('#'+b.business_id))}</span>
-            <span style="color:var(--text-dim);">${b.requests} req · $${(b.estimated_cost||0).toFixed(4)}</span>
+            <span style="color:var(--text-dim);">${escHtml(b.requests)} req · $${(b.estimated_cost||0).toFixed(4)}</span>
           </div>`).join('')
         : `<div class="empty" style="padding:4px 0;">No AI usage in this window.</div>`;
     }
@@ -1192,7 +1192,7 @@ async function loadAdminUsage() {
       aiNearLimit.innerHTML = near.length
         ? `<div style="font-family:var(--mono);font-size:11px;color:var(--amber);margin-bottom:4px;">⚠️ Near daily AI limit:</div>` +
           near.map(b => `<div style="font-family:var(--mono);font-size:11px;display:flex;justify-content:space-between;">
-            <span>${escHtml(b.name||('#'+b.business_id))}</span><span>${b.ai_requests_today}/${b.ai_daily_limit}</span>
+            <span>${escHtml(b.name||('#'+b.business_id))}</span><span>${escHtml(b.ai_requests_today)}/${escHtml(b.ai_daily_limit)}</span>
           </div>`).join('')
         : '';
     }
@@ -1233,15 +1233,15 @@ function renderBizTable(businesses, bodyId, showActions) {
   if (!tbody) return;
   const biz = Array.isArray(businesses) ? businesses : [];
   if (!biz.length) { tbody.innerHTML=`<tr><td colspan="6"><div class="empty">No businesses match your filters.</div></td></tr>`; return; }
-  tbody.innerHTML = biz.map(b => `<tr tabindex="0" data-kbd-click style="cursor:pointer;" onclick="openAdminBizDetail(${b.id})" title="Click for details">
-    <td><span class="badge badge-purple">#${b.id}</span></td>
+  tbody.innerHTML = biz.map(b => `<tr tabindex="0" data-kbd-click style="cursor:pointer;" onclick="openAdminBizDetail(${_nid(b.id)})" title="Click for details">
+    <td><span class="badge badge-purple">#${_nid(b.id)}</span></td>
     <td><strong>${escHtml(b.name||'—')}</strong></td>
     <td><span class="badge badge-amber">${escHtml(b.owner_username||'—')}</span></td>
     <td style="color:var(--text-dim);font-size:11px">${escHtml(b.whatsapp_phone_id||'—')}</td>
     <td><span class="badge ${b.is_active?'badge-green':'badge-red'}">${b.is_active?'Active':'Suspended'}</span></td>
     <td onclick="event.stopPropagation()">${showActions?`<div style="display:flex;gap:6px;flex-wrap:wrap;">
-      <button class="btn btn-ghost" style="color:var(--amber);border-color:rgba(245,158,11,0.3);" onclick="toggleBiz(${b.id},${b.is_active})">${b.is_active?'Suspend':'Activate'}</button>
-      <button class="btn btn-ghost" onclick="deleteBiz(${b.id})">✕ Delete</button>
+      <button class="btn btn-ghost" style="color:var(--amber);border-color:rgba(245,158,11,0.3);" onclick="toggleBiz(${_nid(b.id)},${!!b.is_active})">${b.is_active?'Suspend':'Activate'}</button>
+      <button class="btn btn-ghost" onclick="deleteBiz(${_nid(b.id)})">✕ Delete</button>
     </div>`:fmtTime(b.created_at || b.createdAt || b.timestamp)}</td>
   </tr>`).join('');
 }
@@ -1317,7 +1317,7 @@ async function loadAdminBizDetailExtra(id) {
     if (flagsEl) flagsEl.innerHTML = flags.length
       ? flags.map(f => `<div style="display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px solid var(--border);">
           <span><span class="badge ${f.risk_level==='high'?'badge-red':f.risk_level==='medium'?'badge-amber':'badge-blue'}">${escHtml(f.risk_level)}</span> ${escHtml(f.reason||'')} <span style="color:var(--text-dim);">(${escHtml(f.status||'open')})</span></span>
-          ${f.status==='open' ? `<button class="btn btn-ghost" style="padding:2px 8px;font-size:10px;" onclick="resolveRiskFlag(${f.id})">Resolve</button>` : ''}
+          ${f.status==='open' ? `<button class="btn btn-ghost" style="padding:2px 8px;font-size:10px;" onclick="resolveRiskFlag(${_nid(f.id)})">Resolve</button>` : ''}
         </div>`).join('')
       : `<div class="empty" style="padding:4px 0;">No risk flags on this business.</div>`;
 
@@ -1439,12 +1439,12 @@ async function loadAdminAudit() {
 
     if (flagsTbody) {
       flagsTbody.innerHTML = flags.length ? flags.map(f => `<tr>
-          <td><span class="badge badge-purple">#${f.business_id}</span></td>
+          <td><span class="badge badge-purple">#${_nid(f.business_id)}</span></td>
           <td><span class="badge ${f.risk_level==='high'?'badge-red':f.risk_level==='medium'?'badge-amber':'badge-blue'}">${escHtml(f.risk_level)}</span></td>
           <td>${escHtml(f.reason||'')}</td>
           <td style="color:var(--text-dim);font-size:11px;">${escHtml(JSON.stringify(f.evidence||{}))}</td>
           <td>${fmtTime(f.created_at)}</td>
-          <td><button class="btn btn-ghost" onclick="resolveRiskFlag(${f.id})">Resolve</button></td>
+          <td><button class="btn btn-ghost" onclick="resolveRiskFlag(${_nid(f.id)})">Resolve</button></td>
         </tr>`).join('') : `<tr><td colspan="6"><div class="empty">No open risk flags. Run a scan to check for new ones.</div></td></tr>`;
     }
     if (auditTbody) {
@@ -1479,8 +1479,8 @@ async function loadAdminSecurity() {
       <span>⚠️ <strong>${s.open_risk_flags_count ?? 0}</strong> open risk flags</span>`;
 
     const rows = [];
-    (s.locked_accounts||[]).forEach(a => rows.push(`🔒 Account <strong>@${escHtml(a.username)}</strong> locked — ${a.failed_attempts} failed attempts`));
-    (s.flagged_login_ips||[]).forEach(f => rows.push(`🚫 IP <strong>${escHtml(f.ip)}</strong> flagged — ${f.failed_attempts} failed login attempts`));
+    (s.locked_accounts||[]).forEach(a => rows.push(`🔒 Account <strong>@${escHtml(a.username)}</strong> locked — ${escHtml(a.failed_attempts)} failed attempts`));
+    (s.flagged_login_ips||[]).forEach(f => rows.push(`🚫 IP <strong>${escHtml(f.ip)}</strong> flagged — ${escHtml(f.failed_attempts)} failed login attempts`));
     (s.suspicious_signup_ips||[]).forEach(sg => rows.push(`🆕 IP <strong>${escHtml(sg.ip)}</strong> — ${sg.attempts} signup attempts (${escHtml(sg.limit)})`));
     if (detailsEl) detailsEl.innerHTML = rows.length ? rows.map(r => `<div>${r}</div>`).join('') : `<div class="empty">No active security concerns right now.</div>`;
   } catch (e) {
@@ -1504,19 +1504,19 @@ async function loadSecurityHistory() {
     const t = res.totals_by_type || {};
     if (summaryEl) summaryEl.innerHTML = `
       Tracking since <strong>${new Date(res.tracking_since).toLocaleDateString()}</strong> ·
-      <strong>${t.ip_login_flagged||0}</strong> IP flags ·
-      <strong>${t.account_lockout||0}</strong> account lockouts ·
-      <strong>${t.webhook_invalid_signature||0}</strong> bad webhook signatures ·
-      <strong>${t.signup_success_limit_exceeded||0}</strong> signup-limit hits
-      (last ${res.window_days} days)`;
+      <strong>${escHtml(t.ip_login_flagged||0)}</strong> IP flags ·
+      <strong>${escHtml(t.account_lockout||0)}</strong> account lockouts ·
+      <strong>${escHtml(t.webhook_invalid_signature||0)}</strong> bad webhook signatures ·
+      <strong>${escHtml(t.signup_success_limit_exceeded||0)}</strong> signup-limit hits
+      (last ${escHtml(res.window_days)} days)`;
     const rows = res.daily_counts || [];
     if (tbody) {
       tbody.innerHTML = rows.length ? rows.map(d => `<tr>
           <td>${escHtml(d.date)}</td>
-          <td>${d.ip_login_flagged||0}</td>
-          <td>${d.account_lockout||0}</td>
-          <td>${d.webhook_invalid_signature||0}</td>
-          <td>${d.signup_success_limit_exceeded||0}</td>
+          <td>${escHtml(d.ip_login_flagged||0)}</td>
+          <td>${escHtml(d.account_lockout||0)}</td>
+          <td>${escHtml(d.webhook_invalid_signature||0)}</td>
+          <td>${escHtml(d.signup_success_limit_exceeded||0)}</td>
         </tr>`).join('') : `<tr><td colspan="5"><div class="empty">No events in this window.</div></td></tr>`;
     }
   } catch (e) {
@@ -1661,14 +1661,14 @@ async function loadCampaignUsage() {
   try {
     const res = await apiFetch(`${ROUTES.usageCampaigns}?days=7`);
     if (summaryEl) {
-      summaryEl.innerHTML = `<strong>${res.total_sends}</strong> campaign send(s) · <strong>${res.total_recipients}</strong> total recipients in the last ${res.window_days} days`;
+      summaryEl.innerHTML = `<strong>${escHtml(res.total_sends)}</strong> campaign send(s) · <strong>${escHtml(res.total_recipients)}</strong> total recipients in the last ${escHtml(res.window_days)} days`;
     }
     if (tbody) {
       const rows = res.top_businesses || [];
       tbody.innerHTML = rows.length ? rows.map(b => `<tr>
           <td>${escHtml(b.name || ('#'+b.business_id))}</td>
-          <td>${b.sends}</td>
-          <td>${b.recipients}</td>
+          <td>${escHtml(b.sends)}</td>
+          <td>${escHtml(b.recipients)}</td>
         </tr>`).join('') : `<tr><td colspan="3"><div class="empty">No campaigns sent in this window.</div></td></tr>`;
     }
   } catch (e) {
@@ -1714,12 +1714,12 @@ async function loadCohortsChurn() {
     if (cohortsTbody) {
       cohortsTbody.innerHTML = cohorts.length ? cohorts.map(c => `<tr>
           <td>${escHtml(c.cohort_month)}</td>
-          <td>${c.signups}</td>
-          <td>${c.trialing}</td>
-          <td style="color:var(--green);">${c.active}</td>
-          <td style="color:var(--amber);">${c.past_due}</td>
-          <td style="color:var(--red);">${c.cancelled}</td>
-          <td>${c.still_here_pct}%</td>
+          <td>${escHtml(c.signups)}</td>
+          <td>${escHtml(c.trialing)}</td>
+          <td style="color:var(--green);">${escHtml(c.active)}</td>
+          <td style="color:var(--amber);">${escHtml(c.past_due)}</td>
+          <td style="color:var(--red);">${escHtml(c.cancelled)}</td>
+          <td>${escHtml(c.still_here_pct)}%</td>
         </tr>`).join('') : `<tr><td colspan="7"><div class="empty">No businesses yet.</div></td></tr>`;
     }
   } catch (e) {
@@ -1839,9 +1839,9 @@ function renderOrders(orders, bodyId, showStatus) {
   tbody.innerHTML=rows.map(o=>{
     const status = o.status || 'pending';
     const checkboxCell = withCheckbox
-      ? `<td onclick="event.stopPropagation();"><input type="checkbox" class="order-checkbox" data-id="${o.id}" ${_selectedOrderIds.has(o.id)?'checked':''} onchange="toggleOrderSelect(${o.id})" aria-label="Select order #${o.id}"/></td>`
+      ? `<td onclick="event.stopPropagation();"><input type="checkbox" class="order-checkbox" data-id="${_nid(o.id)}" ${_selectedOrderIds.has(o.id)?'checked':''} onchange="toggleOrderSelect(${_nid(o.id)})" aria-label="Select order #${_nid(o.id)}"/></td>`
       : '';
-    return `<tr tabindex="0" data-kbd-click onclick="openOrderDrawer(${o.id})" style="cursor:pointer;" title="Click to view order details">
+    return `<tr tabindex="0" data-kbd-click onclick="openOrderDrawer(${_nid(o.id)})" style="cursor:pointer;" title="Click to view order details">
     ${checkboxCell}
     <td><span class="badge badge-amber">#${o.id||'—'}</span></td>
     <td>${escHtml(o.customer_phone||'—')}</td>
@@ -2052,7 +2052,7 @@ function _renderProductTable(products) {
       ? `<span style="font-size:11px;color:var(--text-dim);font-family:var(--mono);">${escHtml(p.category)}</span>`
       : `<span style="color:var(--text-dim);font-size:11px;">—</span>`;
     return `<tr>
-      <td><input type="checkbox" class="prod-cb" ${checked} onchange="toggleProductSelect(${p.id},this.checked)"/></td>
+      <td><input type="checkbox" class="prod-cb" ${checked} onchange="toggleProductSelect(${_nid(p.id)},this.checked)"/></td>
       <td style="width:44px">${thumb}</td>
       <td><strong style="font-size:13px;">${escHtml(p.name||'—')}</strong>${p.description?`<div style="font-size:10px;color:var(--text-dim);font-family:var(--mono);margin-top:2px;">${escHtml(p.description.substring(0,60))}${p.description.length>60?'…':''}</div>`:''}</td>
       <td>${catDisplay}</td>
@@ -2061,12 +2061,12 @@ function _renderProductTable(products) {
       <td>${_prodStatusBadge(p)}</td>
       <td>
         <div class="prod-action-btn-row">
-          <button class="prod-action-btn edit" onclick="openProdEdit(${p.id})" title="Edit">✎</button>
-          <button class="prod-action-btn view" onclick="viewProduct(${p.id})" title="View">👁</button>
-          <button class="prod-action-btn" onclick="viewOrdersForProduct(${p.id})" title="View orders for this product">🧾</button>
-          <button class="prod-action-btn" onclick="viewCustomersForProduct(${p.id})" title="See who bought this">👥</button>
-          <button class="prod-action-btn" onclick="duplicateProduct(${p.id})" title="Duplicate">⧉</button>
-          <button class="prod-action-btn del"  onclick="deleteProduct(${p.id})" title="Delete">✕</button>
+          <button class="prod-action-btn edit" onclick="openProdEdit(${_nid(p.id)})" title="Edit">✎</button>
+          <button class="prod-action-btn view" onclick="viewProduct(${_nid(p.id)})" title="View">👁</button>
+          <button class="prod-action-btn" onclick="viewOrdersForProduct(${_nid(p.id)})" title="View orders for this product">🧾</button>
+          <button class="prod-action-btn" onclick="viewCustomersForProduct(${_nid(p.id)})" title="See who bought this">👥</button>
+          <button class="prod-action-btn" onclick="duplicateProduct(${_nid(p.id)})" title="Duplicate">⧉</button>
+          <button class="prod-action-btn del"  onclick="deleteProduct(${_nid(p.id)})" title="Delete">✕</button>
         </div>
       </td>
     </tr>`;
@@ -2091,7 +2091,7 @@ function _renderProductGrid(products) {
     }
     const nm = escHtml(p.name || '—');
     return `
-    <div class="product-card pc2 ${sel ? 'is-selected' : ''}" data-pid="${p.id}" role="button" tabindex="0" aria-pressed="${sel}" aria-label="${nm} — select" style="${sel ? 'border-color:var(--green);' : ''}" onclick="toggleProductSelect(${p.id},!_selectedProductIds.has(${p.id}))">
+    <div class="product-card pc2 ${sel ? 'is-selected' : ''}" data-pid="${_nid(p.id)}" role="button" tabindex="0" aria-pressed="${sel}" aria-label="${nm} — select" style="${sel ? 'border-color:var(--green);' : ''}" onclick="toggleProductSelect(${_nid(p.id)},!_selectedProductIds.has(${_nid(p.id)}))">
       <div class="product-card-img">
         ${p.image_url
           ? `<img src="${escHtml(p.image_url)}" alt="${escHtml(p.name||'')}" loading="lazy" onerror="this.parentNode.classList.add('pc2-noimg');this.parentNode.innerHTML='${_ic('products')}'">`
@@ -2107,11 +2107,11 @@ function _renderProductGrid(products) {
           ${stock}
         </div>
         <div class="pc2-actions">
-          <button class="pc2-edit" onclick="event.stopPropagation();openProdEdit(${p.id})">${_ic('edit')} Edit</button>
-          <button class="pc2-ibtn" aria-label="View orders for ${nm}" onclick="event.stopPropagation();viewOrdersForProduct(${p.id})" title="View orders for this product">${_ic('file')}</button>
-          <button class="pc2-ibtn" aria-label="See who bought ${nm}" onclick="event.stopPropagation();viewCustomersForProduct(${p.id})" title="See who bought this">${_ic('customers')}</button>
-          <button class="pc2-ibtn" aria-label="Duplicate ${nm}" onclick="event.stopPropagation();duplicateProduct(${p.id})" title="Duplicate">${_ic('copy')}</button>
-          <button class="pc2-ibtn pc2-del" aria-label="Delete ${nm}" onclick="event.stopPropagation();deleteProduct(${p.id})" title="Delete">${_ic('trash')}</button>
+          <button class="pc2-edit" onclick="event.stopPropagation();openProdEdit(${_nid(p.id)})">${_ic('edit')} Edit</button>
+          <button class="pc2-ibtn" aria-label="View orders for ${nm}" onclick="event.stopPropagation();viewOrdersForProduct(${_nid(p.id)})" title="View orders for this product">${_ic('file')}</button>
+          <button class="pc2-ibtn" aria-label="See who bought ${nm}" onclick="event.stopPropagation();viewCustomersForProduct(${_nid(p.id)})" title="See who bought this">${_ic('customers')}</button>
+          <button class="pc2-ibtn" aria-label="Duplicate ${nm}" onclick="event.stopPropagation();duplicateProduct(${_nid(p.id)})" title="Duplicate">${_ic('copy')}</button>
+          <button class="pc2-ibtn pc2-del" aria-label="Delete ${nm}" onclick="event.stopPropagation();deleteProduct(${_nid(p.id)})" title="Delete">${_ic('trash')}</button>
         </div>
       </div>
     </div>`;
@@ -2788,8 +2788,8 @@ This will send a WhatsApp message to each selected recipient.`)) return;
       result.style.display = 'block';
       result.className = 'broadcast-result ' + (ok ? 'success' : 'error');
       result.innerHTML = (ok
-        ? `✅ Sent to <strong>${data.sent}</strong> customer${data.sent !== 1 ? 's' : ''}!` + windowNote + consentNote
-        : `Sent: <strong>${data.sent}</strong>  |  Failed: <strong>${data.failed}</strong>` + windowNote + consentNote +
+        ? `✅ Sent to <strong>${escHtml(data.sent)}</strong> customer${data.sent !== 1 ? 's' : ''}!` + windowNote + consentNote
+        : `Sent: <strong>${escHtml(data.sent)}</strong>  |  Failed: <strong>${escHtml(data.failed)}</strong>` + windowNote + consentNote +
           (data.failed_numbers && data.failed_numbers.length
             ? `<div style="font-size:10px;margin-top:6px;opacity:0.7;">Failed: ${data.failed_numbers.slice(0,5).map(escHtml).join(', ')}${data.failed_numbers.length > 5 ? '…' : ''}</div>`
             : '') +
@@ -3439,7 +3439,7 @@ async function _launchStripeCheckout(tier, billingPeriod) {
       body: JSON.stringify({ tier, billing_period: billingPeriod, country_code: '' })
     });
     if (resp && resp.url) {
-      window.location.href = resp.url;
+      { const _u = safeUrl(resp.url); if (_u) window.location.href = _u; else toast("Could not start checkout — please try again.", true); }
     } else {
       toast((resp && resp.detail) || 'Could not start checkout — please try again.', true);
     }
@@ -3928,6 +3928,9 @@ function fmtTime(iso){
     return d.toLocaleString('en-GB',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
   } catch { return '—'; }
 }
+// Integer ids (SQL Integer PKs) interpolated into inline handlers / attributes: coerce so a hostile
+// non-numeric value can never break out of onclick="fn(${id})". Non-finite -> 0.
+function _nid(v){ const n = Number(v); return Number.isFinite(n) ? n : 0; }
 function escHtml(s){
   return String(s)
     .replace(/&/g,'&amp;')
@@ -4972,7 +4975,7 @@ async function sendCampaign() {
     if (result) {
       result.style.display = 'block';
       result.className = 'broadcast-result ' + (r.failed === 0 ? 'success' : 'error');
-      result.innerHTML = `✅ Sent <strong>${r.sent}</strong> | Failed <strong>${r.failed}</strong> | Total <strong>${r.total}</strong>`;
+      result.innerHTML = `✅ Sent <strong>${escHtml(r.sent)}</strong> | Failed <strong>${escHtml(r.failed)}</strong> | Total <strong>${escHtml(r.total)}</strong>`;
     }
     toast(`📢 Campaign sent to ${r.sent} customers!`);
     if (document.getElementById('stat-last')) document.getElementById('stat-last').textContent = 'Just now';
@@ -5143,7 +5146,7 @@ function _renderCrmTable(rows) {
     return `<tr>
       <td style="font-family:var(--mono);font-size:12px;">${escHtml(c.phone || '—')}</td>
       <td>${escHtml(c.customer_name || '—')}</td>
-      <td>${c.order_count || 0}</td>
+      <td>${escHtml(c.order_count || 0)}</td>
       <td style="color:var(--green);">${getCurrencySymbol()}${parseFloat(c.total_spent || 0).toFixed(2)}</td>
       <td style="font-family:var(--mono);font-size:11px;color:var(--text-dim);">${c.last_seen ? fmtTime(c.last_seen) : '—'}</td>
       <td><button class="btn btn-ghost" style="font-size:11px;padding:3px 8px;" onclick="openCustomerDrawer(_crmVisibleRows[${i}])">View</button></td>
@@ -5171,7 +5174,7 @@ async function loadInactive(days) {
     list.innerHTML = data.slice(0,8).map(c =>
       `<div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--border);font-size:11px;">
         <span>${escHtml(c.phone||'—')}</span>
-        <span style="color:var(--text-dim);">${c.order_count||0} orders</span>
+        <span style="color:var(--text-dim);">${escHtml(c.order_count||0)} orders</span>
       </div>`
     ).join('') + (data.length > 8 ? `<div style="color:var(--text-dim);font-size:10px;padding-top:6px;">+${data.length-8} more</div>` : '');
   } catch (e) {
@@ -5477,7 +5480,7 @@ function _renderBookingsTable(bookings) {
     return;
   }
   tbody.innerHTML = sorted.map(b => `
-    <tr tabindex="0" data-kbd-click style="cursor:pointer;" onclick="openBookingDetail(${b.id})" title="Click to view/edit">
+    <tr tabindex="0" data-kbd-click style="cursor:pointer;" onclick="openBookingDetail(${_nid(b.id)})" title="Click to view/edit">
       <td>${escHtml(b.booking_date || '')}<br/><span style="color:var(--text-dim);font-size:11px;">${escHtml(b.start_time || '')}</span></td>
       <td>${escHtml(b.customer_name || b.customer_phone || '—')}${b.customer_name ? `<br/><span style="color:var(--text-dim);font-size:11px;">${escHtml(b.customer_phone || '')}</span>` : ''}</td>
       <td>${escHtml(b.service_name || '—')}</td>
@@ -5486,11 +5489,11 @@ function _renderBookingsTable(bookings) {
       <td>
         <div style="display:flex;gap:6px;flex-wrap:wrap;" onclick="event.stopPropagation()">
           ${b.status !== 'completed' && b.status !== 'cancelled' ? `
-            <button class="btn btn-ghost" style="color:var(--green);" onclick="_bkSetStatus(${b.id},'completed')">✓ Done</button>
-            <button class="btn btn-ghost" style="color:var(--amber);" onclick="_bkSetStatus(${b.id},'no_show')">No-show</button>
-            <button class="btn btn-ghost" onclick="_bkCancel(${b.id})">✕ Cancel</button>
+            <button class="btn btn-ghost" style="color:var(--green);" onclick="_bkSetStatus(${_nid(b.id)},'completed')">✓ Done</button>
+            <button class="btn btn-ghost" style="color:var(--amber);" onclick="_bkSetStatus(${_nid(b.id)},'no_show')">No-show</button>
+            <button class="btn btn-ghost" onclick="_bkCancel(${_nid(b.id)})">✕ Cancel</button>
           ` : ''}
-          <button class="btn btn-ghost" onclick="openBookingDetail(${b.id})">✎ Edit</button>
+          <button class="btn btn-ghost" onclick="openBookingDetail(${_nid(b.id)})">✎ Edit</button>
         </div>
       </td>
     </tr>`).join('');
@@ -5600,7 +5603,7 @@ function _renderBookingsCalendar(bookings) {
   const chip = (b) => `
     <div class="bk-cal-chip bk-cal-chip-${_BK_STATUS_BADGE[b.status] || 'badge-amber'}"
          role="button" tabindex="0"
-         onclick="event.stopPropagation();openBookingDetail(${b.id})"
+         onclick="event.stopPropagation();openBookingDetail(${_nid(b.id)})"
          title="${escHtml((b.customer_name || b.customer_phone || 'Booking'))} — ${escHtml(b.service_name || '')}">
       ${escHtml(b.start_time || '')} ${escHtml(b.customer_name || b.customer_phone || 'Booking')}
     </div>`;
@@ -5897,7 +5900,7 @@ async function loadReminders() {
       const age  = hrs === null ? '—' : (hrs >= 48 ? Math.floor(hrs / 24) + 'd ago' : hrs >= 24 ? '1d ' + (hrs - 24) + 'h ago' : hrs + 'h ago');
       const oid  = Number(o.order_id);
       return `<tr>
-        <td><span class="badge badge-amber">#${o.order_id||'—'}</span></td>
+        <td><span class="badge badge-amber">#${escHtml(o.order_id||'—')}</span></td>
         <td style="font-family:var(--mono);font-size:12px;">${escHtml(o.customer_phone||'—')}</td>
         <td><span class="badge badge-green">${getCurrencySymbol()}${parseFloat(o.total_price||0).toFixed(2)}</span></td>
         <td style="font-family:var(--mono);font-size:12px;">${escHtml(o.payment_method||'—')}</td>
@@ -6215,7 +6218,7 @@ function renderKanban(orders) {
         // uses, with a real dropdown, instead of a second status-change UX.
         const paid = (o.payment_status || 'pending') === 'paid';
         return `
-        <div class="kanban-card" role="button" tabindex="0" onclick="openOrderDrawer(${o.id})">
+        <div class="kanban-card" role="button" tabindex="0" onclick="openOrderDrawer(${_nid(o.id)})">
           <div class="kanban-card-id">#${o.id}</div>
           <div class="kanban-card-name">${escHtml(o.customer_phone||'—')}</div>
           <div class="kanban-card-total">${getCurrencySymbol()}${parseFloat(o.total_price||0).toFixed(2)}
@@ -6335,7 +6338,7 @@ async function loadAnalyticsCharts() {
           <div style="flex:1;background:var(--surface2);border-radius:4px;height:8px;overflow:hidden;">
             <div style="width:${pct}%;background:var(--green);height:100%;border-radius:4px;transition:width 0.5s;"></div>
           </div>
-          <span style="font-family:var(--mono);font-size:10px;color:var(--green);width:20px;text-align:right;">${c.order_count||0}</span>
+          <span style="font-family:var(--mono);font-size:10px;color:var(--green);width:20px;text-align:right;">${escHtml(c.order_count||0)}</span>
         </div>`;
       }).join('');
     }
@@ -6712,8 +6715,8 @@ async function sendBroadcastSimple() {
         : '';
       result.className = 'broadcast-result ' + (ok ? 'success' : 'error');
       result.innerHTML = (ok
-        ? `✅ Sent to <strong>${r.sent}</strong> customer${r.sent !== 1 ? 's' : ''}!`
-        : `Sent: <strong>${r.sent}</strong> &nbsp; Failed: <strong>${r.failed}</strong>`) + winNote + consentSkipNote(r) +
+        ? `✅ Sent to <strong>${escHtml(r.sent)}</strong> customer${r.sent !== 1 ? 's' : ''}!`
+        : `Sent: <strong>${escHtml(r.sent)}</strong> &nbsp; Failed: <strong>${escHtml(r.failed)}</strong>`) + winNote + consentSkipNote(r) +
         (r.stopped_restricted ? `<div style="font-size:11px;margin-top:6px;">${escHtml(r.restriction_note)}</div>` : '');
     }
     if (r.stopped_restricted) {

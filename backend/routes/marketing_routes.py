@@ -16,6 +16,7 @@ import logging
 import re
 
 from core.auth import require_business
+from core.tenant import require_business_id
 
 log    = logging.getLogger(__name__)
 router = APIRouter()
@@ -147,14 +148,14 @@ def get_acquisition_analytics(user=Depends(require_business)):
      today: {...}, this_month: {...}}
     """
     from services.acquisition_service import get_acquisition_stats
-    return get_acquisition_stats(user["business_id"])
+    return get_acquisition_stats(require_business_id(user))
 
 
 @router.get("/marketing/kit")
 def get_marketing_kit_endpoint(user=Depends(require_business)):
     """Return the full marketing kit for the authenticated business."""
     from services.marketing_service import get_marketing_kit
-    kit = get_marketing_kit(user["business_id"])
+    kit = get_marketing_kit(require_business_id(user))
     if "error" in kit:
         raise HTTPException(404, kit["error"])
     return kit
@@ -164,7 +165,7 @@ def get_marketing_kit_endpoint(user=Depends(require_business)):
 def get_keyword(user=Depends(require_business)):
     """Return just the START keyword for this business."""
     from services.marketing_service import get_marketing_kit
-    kit = get_marketing_kit(user["business_id"])
+    kit = get_marketing_kit(require_business_id(user))
     if "error" in kit:
         raise HTTPException(404, kit["error"])
     return {
@@ -183,7 +184,7 @@ def get_qr_image(dest: str = "whatsapp", user=Depends(require_business)):
     dest: "whatsapp" (default) or "booking" — see generate_qr_png().
     """
     from services.marketing_service import get_marketing_kit, generate_qr_png
-    kit = get_marketing_kit(user["business_id"])
+    kit = get_marketing_kit(require_business_id(user))
     if "error" in kit:
         raise HTTPException(404, kit["error"])
     try:
@@ -192,7 +193,7 @@ def get_qr_image(dest: str = "whatsapp", user=Depends(require_business)):
         log.error("QR generation unavailable (missing dependency): %s", exc)
         raise HTTPException(503, "QR code generation is not available on this server.")
     except Exception as exc:
-        log.error("QR generation failed  business=%s  error=%s", user["business_id"], exc)
+        log.error("QR generation failed  business=%s  error=%s", require_business_id(user), exc)
         raise HTTPException(500, "QR generation failed — please try again")
     return Response(content=png_bytes, media_type="image/png")
 
@@ -205,7 +206,7 @@ def download_qr(dest: str = "whatsapp", user=Depends(require_business)):
     dest: "whatsapp" (default) or "booking" — see generate_qr_png().
     """
     from services.marketing_service import get_marketing_kit, generate_qr_png, _name_to_slug
-    kit = get_marketing_kit(user["business_id"])
+    kit = get_marketing_kit(require_business_id(user))
     if "error" in kit:
         raise HTTPException(404, kit["error"])
     try:

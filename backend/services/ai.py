@@ -3495,6 +3495,44 @@ def _generate_reply_core(
 _PAUSE_NOTICE_SENT: dict = {}     # (phone, business_id) -> last time the "replies paused" text was sent
 _PAUSE_NOTICE_TTL = 1800          # at most one notice per customer per 30 minutes
 
+# Lifecycle restriction (BILLING_RESTRICT_LAPSED_SUBSCRIPTIONS, default off). States in which an
+# order or booking ALREADY EXISTS: the conversation is allowed to finish, so no transaction is left
+# half-done. Every other state (cart, confirm, checkout, new-booking) has written nothing yet.
+_IN_FLIGHT_STATES = frozenset({
+    "awaiting_payment", "awaiting_proof", "awaiting_fulfillment", "awaiting_address",
+    "awaiting_cancel_confirm", "awaiting_reminder_response", "survey",
+    "reschedule_awaiting_date", "reschedule_awaiting_time", "reschedule_confirm",
+})
+_LAPSE_NOTICE_SENT: dict = {}     # (phone, business_id) -> last time the neutral text was sent
+
+
+def _lifecycle_pause_reply(text: str, phone: str, business_id: int):
+    """None = carry on normally. Otherwise the reply to send ('' = stay silent; the inbound
+    message has already been stored by the caller). Only ever runs in response to a message."""
+    try:
+        from core import plan_guard as _pg
+        if not _pg.automation_restricted(business_id):
+            return None
+        from services._ai_state import is_in_human_handoff as _in_ho
+        if _in_ho(phone, business_id) is not False:
+            return ""
+        state = _get_state(phone, business_id)
+        if state in _IN_FLIGHT_STATES:
+            return None
+        if "cancel" in (text or "").lower():       # managing an existing order stays possible
+            return None
+        _now = time.time()
+        _k = (phone, business_id)
+        if _now - _LAPSE_NOTICE_SENT.get(_k, 0) < _PAUSE_NOTICE_TTL:
+            return ""
+        if len(_LAPSE_NOTICE_SENT) > 5000:
+            _LAPSE_NOTICE_SENT.clear()
+        _LAPSE_NOTICE_SENT[_k] = _now
+        return _pg.CUSTOMER_PAUSE_MESSAGE
+    except Exception as exc:
+        log.warning("lifecycle pause check failed (ignored) biz=%s: %s", business_id, type(exc).__name__)
+        return None
+
 _P12_FALLBACK_MARKERS = (
     "🤔 I didn't catch that.\n\n",
     "🤔 I'm not sure what you mean — but happy to help!\n\n",
@@ -3556,6 +3594,11 @@ def generate_reply(
             return "Sorry — our automated replies are temporarily paused. A team member will get back to you shortly."
     except Exception as _swallowed_exc:
         from core.safelog import swallow as _swallow; _swallow(__name__, _swallowed_exc)
+
+    if not message_is_from_agent:
+        _lapse_reply = _lifecycle_pause_reply(voice_transcript or message or "", phone, business_id)
+        if _lapse_reply is not None:
+            return _lapse_reply
 
     # Stage 3: expire an abandoned checkout (30 min) or an old cart (30 days) before handling the message.
     _expiry_notice = None

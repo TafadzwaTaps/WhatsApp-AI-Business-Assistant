@@ -1511,7 +1511,12 @@ def attach_booking_reminder_scheduler(app) -> None:
         while True:
             try:
                 _time.sleep(1800)   # 30 minutes
-                from services.job_runs import run_tracked
+                from services.job_runs import run_tracked, claim_run
+                # With several instances every one runs this loop. One claims the 25-minute slot and
+                # sweeps; the others skip. Runs of one instance are 30 min apart, so each lands in its
+                # own slot. Per-booking claims inside the sweep stay the real duplicate guard.
+                if not claim_run("booking_reminders", int(_time.time() // 1500)):
+                    continue
                 run_tracked("booking_reminders", run_all_due_reminders)
             except Exception as exc:
                 log.warning("booking_reminder_scheduler: loop error: %s", exc)

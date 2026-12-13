@@ -196,6 +196,8 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             "object-src 'none'; "
             "base-uri 'self'; "
             "form-action 'self'; "
+            # Never mix http subresources into https pages; skipped for local http dev.
+            + ("" if request.headers.get("host", "").split(":")[0] in ("localhost", "127.0.0.1") else "upgrade-insecure-requests; ")
         )
         # Phase 5: the STRICT policy, sent in Report-Only mode next to the enforced one above. It drops
         # 'unsafe-inline' from script-src and bans inline event handlers (script-src-attr); style-src keeps
@@ -889,6 +891,9 @@ try:
         log.warning("WEB_CONCURRENCY=%d: WaziBot assumes a single worker process. Per-customer "
                     "message locking and the report/reminder schedulers are NOT coordinated across "
                     "workers (duplicate sends and concurrent state edits are possible).", _workers)
+    if not os.getenv("RATE_LIMIT_BACKEND", "").strip():
+        log.warning("RATE_LIMIT_BACKEND unset: rate limits are per process (set 'supabase' once "
+                    "rl_hit exists if running more than one instance).")
     from services.weekly_report_service import attach_weekly_report_scheduler
     attach_weekly_report_scheduler(app)
 except Exception as _wrs_err:

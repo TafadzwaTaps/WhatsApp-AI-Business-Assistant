@@ -884,6 +884,7 @@ def test_a_campaign_restricted_just_before_sending_goes_back_to_waiting(app_clie
     monkeypatch.setenv("CRON_SECRET", "cron-test")
     monkeypatch.setattr(verification, "is_restricted", lambda _b: False)
     monkeypatch.setattr(growth_routes, "_fail_stalled_campaigns", lambda _s: 0)
+    monkeypatch.setattr(growth_routes, "_campaign_entitlement", lambda _b: "ok")
     monkeypatch.setattr(CampaignService, "run", lambda **_: {"ok": False, "restricted": True, "sent": 0})
     db.rows("scheduled_campaigns").append({"id": 1, "business_id": 7, "audience": "all", "message": "hello",
                                            "status": "pending", "scheduled_at": "2000-01-01T00:00:00+00:00"})

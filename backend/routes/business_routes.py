@@ -24,6 +24,7 @@ from services.security import check as _rate_check
 from workflows.order_lifecycle import (
     create_order_supabase, update_order_status_supabase, get_order, VALID_STATUSES,
 )
+from core.tenant import require_business_id
 
 log = logging.getLogger("wazibot")
 router = APIRouter()
@@ -117,7 +118,7 @@ def _refuse_support_locked_fields(safe: dict, business_id) -> None:
 
 @router.get("/me")
 def get_me(user=Depends(require_business)):
-    b = crud.get_business_by_id(user["business_id"])
+    b = crud.get_business_by_id(require_business_id(user))
     if not b: raise HTTPException(404, "Not found")
     b.pop("owner_password", None)
     b.pop("whatsapp_token", None)
@@ -270,12 +271,12 @@ def update_me(data: BusinessUpdate, user=Depends(require_business), request: Req
     safe = data.dict(exclude_none=True)
     safe.pop("is_active", None)
     if user.get("impersonated_by"):
-        _refuse_support_locked_fields(safe, user["business_id"])
+        _refuse_support_locked_fields(safe, require_business_id(user))
     if isinstance(safe.get("features_json"), dict):
         # The "stripe" section is managed only by /me/payment-settings/stripe.
         # GET /me redacts the keys, so a client that round-trips features_json
         # must not be able to erase (or inject) them here.
-        current = crud.get_business_by_id(user["business_id"]) or {}
+        current = crud.get_business_by_id(require_business_id(user)) or {}
         cur_fj = current.get("features_json") if isinstance(current.get("features_json"), dict) else {}
         fj = dict(safe["features_json"])
         # Security audit F-08: server-managed keys keep their stored value.
@@ -296,7 +297,7 @@ def update_me(data: BusinessUpdate, user=Depends(require_business), request: Req
     new_phone_id = safe.get("whatsapp_phone_id")
     if new_phone_id:
         existing = crud.get_business_by_phone_id(new_phone_id)
-        if existing and existing["id"] != user["business_id"]:
+        if existing and existing["id"] != require_business_id(user):
             raise HTTPException(400, "That WhatsApp Phone Number ID is already registered.")
 
     if safe.get("currency_symbol") is not None:
@@ -314,7 +315,7 @@ def update_me(data: BusinessUpdate, user=Depends(require_business), request: Req
         if iso:
             safe["currency"] = iso
             log.info("currency auto-synced  biz=%s  symbol=%s  iso=%s",
-                     user["business_id"], sym, iso)
+                     require_business_id(user), sym, iso)
 
     # Phase 4 follow-up: changing the owner email invalidates verification. The new address must be
     # confirmed before trial/report emails and campaigns resume; a link goes to the NEW address.
@@ -322,7 +323,7 @@ def update_me(data: BusinessUpdate, user=Depends(require_business), request: Req
     if safe.get("owner_email") is not None:
         _new_email = str(safe["owner_email"]).strip().lower()
         safe["owner_email"] = _new_email
-        _cur_biz = crud.get_business_by_id(user["business_id"]) or {}
+        _cur_biz = crud.get_business_by_id(require_business_id(user)) or {}
         if _new_email and _new_email != (_cur_biz.get("owner_email") or "").strip().lower() and user.get("impersonated_by"):
             # Changing the owner email changes who can reset the password: never as a support session.
             raise HTTPException(403, "This action is not available while viewing as another business.")
@@ -333,23 +334,23 @@ def update_me(data: BusinessUpdate, user=Depends(require_business), request: Req
                 # Only while verification is active: without the migration nothing changes.
                 from services.security import rate_limit as _email_rl
                 if request is not None:             # None only when called directly (tests)
-                    _email_rl("email_change", request, 3, 3600, key_suffix=str(user["business_id"]))
+                    _email_rl("email_change", request, 3, 3600, key_suffix=str(require_business_id(user)))
                 _email_changed_to = _new_email
                 # A verified (or already required) account must prove the new address. Flag it
                 # BEFORE saving, so a failure here can never leave "verified" on an unproven
                 # address; a grandfathered account is only sent a voluntary link.
                 if (_cur_biz.get("email_verification_required") is True or _cur_biz.get("email_verified_at")) \
-                        and not mark_required(user["business_id"]):
+                        and not mark_required(require_business_id(user)):
                     raise HTTPException(503, "Could not update your email right now. Please try again.")
 
     class _D:
         def dict(self, **_): return safe
-    b = crud.update_business(user["business_id"], _D())
+    b = crud.update_business(require_business_id(user), _D())
     if not b: raise HTTPException(404, "Not found")
     if _email_changed_to:
         try:
             from services.email_verification_service import send_verification
-            send_verification(user["business_id"], _email_changed_to, b.get("name") or "", "")
+            send_verification(require_business_id(user), _email_changed_to, b.get("name") or "", "")
         except Exception as _ve:
             log.warning("update_me: verification email failed (non-fatal): %s", type(_ve).__name__)
     b.pop("owner_password", None)
@@ -368,7 +369,7 @@ def translation_status(user=Depends(require_business)):
 @router.get("/me/test-whatsapp")
 def test_whatsapp_connection(user=Depends(require_business)):
     import requests as http_requests
-    b = crud.get_business_by_id(user["business_id"])
+    b = crud.get_business_by_id(require_business_id(user))
     if not b or not b.get("whatsapp_phone_id"):
         return {"ok": False, "reason": "No Phone Number ID saved"}
     try:
@@ -413,7 +414,7 @@ class PaymentSettingsUpdate(BaseModel):
 
 @router.get("/me/payment-settings")
 def get_payment_settings(user=Depends(require_business)):
-    b = crud.get_business_by_id(user["business_id"])
+    b = crud.get_business_by_id(require_business_id(user))
     if not b: raise HTTPException(404, "Business not found")
     ecocash_number = b.get("ecocash_number") or b.get("payment_number") or ""
     ecocash_name   = b.get("ecocash_name")   or b.get("payment_name")  or ""
@@ -443,21 +444,21 @@ def update_payment_toggles(data: PaymentTogglesUpdate, user=Depends(require_not_
     allowed = ("ecocash", "banktransfer", "blik", "paypal", "cash")
     clean = {k: bool(v) for k, v in (data.toggles or {}).items() if k in allowed}
     if not clean: raise HTTPException(422, "No valid payment methods provided")
-    b = crud.get_business_by_id(user["business_id"])
+    b = crud.get_business_by_id(require_business_id(user))
     if not b: raise HTTPException(404, "Business not found")
     feats = dict(b.get("features_json") or {}) if isinstance(b.get("features_json") or {}, dict) else {}
     merged = {**(feats.get("payment_toggles") or {}), **clean}
     feats["payment_toggles"] = merged
     class _D:
         def dict(self, **_): return {"features_json": feats}
-    if not crud.update_business(user["business_id"], _D()):
+    if not crud.update_business(require_business_id(user), _D()):
         raise HTTPException(500, "Failed to save payment options")
     return {"ok": True, "payment_toggles": merged}
 
 
 @router.post("/me/payment-settings")
 def update_payment_settings(data: PaymentSettingsUpdate, user=Depends(require_not_impersonated)):
-    bid, updates, errors = user["business_id"], {}, []
+    bid, updates, errors = require_business_id(user), {}, []
     if data.ecocash_number is not None:
         n = data.ecocash_number.strip()
         if n and len(n) < 7: errors.append("EcoCash number too short — include country code")
@@ -496,7 +497,7 @@ def update_ecocash_settings(data: EcoCashSettingsUpdate, user=Depends(require_no
     if not name: raise HTTPException(422, "Business name is required")
     class _D:
         def dict(self, **_): return {"ecocash_number": number, "ecocash_name": name, "payment_number": number, "payment_name": name}
-    b = crud.update_business(user["business_id"], _D())
+    b = crud.update_business(require_business_id(user), _D())
     if not b: raise HTTPException(500, "Failed to save EcoCash settings")
     return {"ok": True, "message": f"EcoCash number saved. Customers will send money to {number}.", "ecocash_number": number, "ecocash_name": name}
 
@@ -508,7 +509,7 @@ def update_paypal_settings(data: PayPalSettingsUpdate, user=Depends(require_not_
     if "@" not in email or "." not in email.split("@")[-1]: raise HTTPException(422, "Invalid PayPal email")
     class _D:
         def dict(self, **_): return {"paypal_email": email}
-    b = crud.update_business(user["business_id"], _D())
+    b = crud.update_business(require_business_id(user), _D())
     if not b: raise HTTPException(500, "Failed to save PayPal settings")
     return {"ok": True, "message": f"PayPal email saved. Customers will send money to {email}.", "paypal_email": email}
 
@@ -519,7 +520,7 @@ def update_bank_transfer_settings(data: BankTransferSettingsUpdate, user=Depends
     if not details: raise HTTPException(422, "Bank transfer details are required")
     class _D:
         def dict(self, **_): return {"bank_transfer_details": details}
-    b = crud.update_business(user["business_id"], _D())
+    b = crud.update_business(require_business_id(user), _D())
     if not b: raise HTTPException(500, "Failed to save bank transfer settings")
     return {"ok": True, "message": "Bank transfer details saved.", "bank_transfer_details": details}
 
@@ -531,7 +532,7 @@ def update_blik_settings(data: BlikSettingsUpdate, user=Depends(require_not_impe
     if len(number) < 7: raise HTTPException(422, "Include the full phone number")
     class _D:
         def dict(self, **_): return {"blik_number": number}
-    b = crud.update_business(user["business_id"], _D())
+    b = crud.update_business(require_business_id(user), _D())
     if not b: raise HTTPException(500, "Failed to save BLIK settings")
     return {"ok": True, "message": f"BLIK number saved. Customers will send to {number}.", "blik_number": number}
 
@@ -550,7 +551,7 @@ def update_stripe_settings(data: StripeSettingsUpdate, user=Depends(require_not_
     migration is required. Secret/webhook keys are stored as-is — consider
     encrypting them using core.crypto if needed in future.
     """
-    bid = user["business_id"]
+    bid = require_business_id(user)
     b = crud.get_business_by_id(bid)
     if not b:
         raise HTTPException(404, "Business not found")
@@ -574,7 +575,7 @@ def update_stripe_settings(data: StripeSettingsUpdate, user=Depends(require_not_
 @router.get("/me/payment-settings/stripe")
 def get_stripe_settings(user=Depends(require_business)):
     """Return Stripe config status (never return secret keys to client)."""
-    b = crud.get_business_by_id(user["business_id"])
+    b = crud.get_business_by_id(require_business_id(user))
     if not b:
         raise HTTPException(404, "Business not found")
     fj = b.get("features_json") or {}
@@ -626,7 +627,7 @@ def update_user_profile(data: UserProfileUpdate, user=Depends(require_business))
     Save user profile fields (personal info + preferences) into features_json.
     No schema migration needed — all stored as features_json keys.
     """
-    bid = user["business_id"]
+    bid = require_business_id(user)
     b   = crud.get_business_by_id(bid)
     if not b:
         raise HTTPException(404, "Business not found")
@@ -696,7 +697,7 @@ def check_username_availability(body: dict, user=Depends(require_business)):
         return {"available": False, "reason": problem}
 
     try:
-        taken = usernames.is_taken(username, user["business_id"])
+        taken = usernames.is_taken(username, require_business_id(user))
         return {
             "available": not taken,
             "reason": usernames.TAKEN if taken else "",
@@ -720,7 +721,7 @@ async def upload_avatar(
     user=Depends(require_business),
 ):
     """Upload a profile avatar. Reuses the same Supabase Storage pattern as product images."""
-    bid = user["business_id"]
+    bid = require_business_id(user)
     _upload_rate_limit(request, bid)
     allowed = {"image/jpeg", "image/png", "image/webp", "image/gif"}
     ct = file.content_type or "image/jpeg"
@@ -779,7 +780,7 @@ async def upload_site_logo(
 ):
     """Upload a logo for the public website. Stored at features_json.site_generator.logo_url
     and used instead of the initial-letter placeholder. Same storage/moderation as avatars."""
-    bid = user["business_id"]
+    bid = require_business_id(user)
     _upload_rate_limit(request, bid)
     allowed = {"image/jpeg", "image/png", "image/webp", "image/gif"}
     ct = file.content_type or "image/jpeg"
@@ -823,7 +824,7 @@ async def upload_site_logo(
 @router.delete("/me/site-logo")
 def remove_site_logo(user=Depends(require_business)):
     """Remove the uploaded website logo (the site falls back to the initial-letter mark)."""
-    _save_site_logo(user["business_id"], "")
+    _save_site_logo(require_business_id(user), "")
     return {"ok": True, "logo_url": ""}
 
 
@@ -871,7 +872,7 @@ async def delete_account(payload: DeleteAccountRequest, request: Request, user=D
     if payload.confirm.strip().upper() != "DELETE":
         raise HTTPException(400, 'Type "DELETE" to confirm account deletion.')
 
-    bid = user["business_id"]
+    bid = require_business_id(user)
     biz = crud.get_business_by_id(bid)
     if not biz:
         raise HTTPException(404, "Business not found")
@@ -956,7 +957,7 @@ async def upload_product_image(
     """
     import os, mimetypes
     from core.db import supabase
-    _upload_rate_limit(request, user["business_id"], "upload_product", 120)   # bulk catalogue uploads
+    _upload_rate_limit(request, require_business_id(user), "upload_product", 120)   # bulk catalogue uploads
 
     # Validate file type
     allowed = {"image/jpeg", "image/png", "image/webp", "image/gif"}
@@ -969,7 +970,7 @@ async def upload_product_image(
     if len(data) > 5 * 1024 * 1024:
         raise HTTPException(400, "File too large. Maximum size is 5MB.")
 
-    bid = user["business_id"]
+    bid = require_business_id(user)
     from services.content_moderation import screen_upload
     from services.security import get_client_ip
     ok, err = screen_upload(
@@ -1030,12 +1031,12 @@ async def upload_product_image(
 
 @router.get("/products")
 def get_products(user=Depends(require_business)):
-    return crud.get_products(user["business_id"])
+    return crud.get_products(require_business_id(user))
 
 
 @router.post("/products", status_code=201)
 def create_product(product: ProductCreate, user=Depends(require_business)):
-    bid = user["business_id"]
+    bid = require_business_id(user)
     if not product.name or not product.name.strip(): raise HTTPException(422, "Product name cannot be empty")
     if product.price < 0: raise HTTPException(422, "Product price must be non-negative")
     # Sprint 2: Plan-based product limit (edit/delete/import are NOT affected)
@@ -1062,7 +1063,7 @@ def update_product(product_id: int, data: dict, user=Depends(require_business)):
     for _k in ("business_id", "id", "created_at", "updated_at"):   # server-managed columns
         data.pop(_k, None)
     if not data: raise HTTPException(422, "No fields to update")
-    updated = crud.update_product(product_id, user["business_id"], data)
+    updated = crud.update_product(product_id, require_business_id(user), data)
     if not updated: raise HTTPException(404, f"Product {product_id} not found")
     return updated
 
@@ -1070,7 +1071,7 @@ def update_product(product_id: int, data: dict, user=Depends(require_business)):
 @router.delete("/products/{product_id}")
 def delete_product(product_id: int, user=Depends(require_business)):
     try:
-        p = crud.delete_product(product_id, user["business_id"])
+        p = crud.delete_product(product_id, require_business_id(user))
     except RuntimeError as exc:
         log.error("delete_product failed product=%s: %s", product_id, exc)
         raise HTTPException(500, "Could not delete product. Please try again.")
@@ -1084,7 +1085,7 @@ def delete_product(product_id: int, user=Depends(require_business)):
 # /products route above.
 @router.get("/products/{product_id}/customers")
 def get_customers_for_product_route(product_id: int, user=Depends(require_business)):
-    bid = user["business_id"]
+    bid = require_business_id(user)
     product = crud.get_product_by_id(product_id, bid)
     if not product:
         raise HTTPException(404, f"Product {product_id} not found")
@@ -1146,7 +1147,7 @@ def preview_currency_conversion(
             f"Please try again in a moment.",
         )
 
-    products = crud.get_products(user["business_id"]) or []
+    products = crud.get_products(require_business_id(user)) or []
     items = []
     for p in products:
         old_price = float(p.get("price") or 0)
@@ -1185,7 +1186,7 @@ def apply_currency_conversion(
     try/excepted so one failure doesn't abort the whole batch — the
     response reports exactly which products succeeded and which didn't.
     """
-    bid = user["business_id"]
+    bid = require_business_id(user)
     from_cur = (body.from_currency or "").upper().strip()
     to_cur   = (body.to_currency or "").upper().strip()
     rate     = body.rate
@@ -1257,19 +1258,19 @@ class OrderStatusUpdate(BaseModel):
 
 @router.get("/orders")
 def get_orders(user=Depends(require_business)):
-    return crud.get_orders(user["business_id"])
+    return crud.get_orders(require_business_id(user))
 
 
 @router.post("/orders", status_code=201)
 def create_order_api(data: OrderCreateRequest, user=Depends(require_business)):
     try:
-        order = create_order_supabase(business_id=user["business_id"],
+        order = create_order_supabase(business_id=require_business_id(user),
                                       customer_phone=data.customer_phone, cart=data.items)
     except ValueError as exc: raise HTTPException(400, str(exc))
     # Sprint 1: Notify business owner — fail silently
     try:
         from crud.orders import notify_owner_new_order
-        notify_owner_new_order(user["business_id"], order)
+        notify_owner_new_order(require_business_id(user), order)
     except Exception as _swallowed_exc:
         from core.safelog import swallow as _swallow; _swallow(__name__, _swallowed_exc)
     return {"message": "Order created", "order_id": order.get("id"),
@@ -1278,13 +1279,13 @@ def create_order_api(data: OrderCreateRequest, user=Depends(require_business)):
 
 @router.put("/orders/{order_id}/status")
 def update_order_status_api(order_id: int, data: OrderStatusUpdate, user=Depends(require_not_impersonated)):
-    existing = crud.get_order_by_id(order_id, user["business_id"])
+    existing = crud.get_order_by_id(order_id, require_business_id(user))
     if not existing: raise HTTPException(404, "Order not found")
     try:
         # Passing business_id here too — belt-and-suspenders alongside the
         # existence check above, now that update_order_status_supabase()
         # can enforce it directly at the database write itself.
-        order = update_order_status_supabase(order_id, data.status, business_id=user["business_id"])
+        order = update_order_status_supabase(order_id, data.status, business_id=require_business_id(user))
     except ValueError as exc: raise HTTPException(400, str(exc))
     resp = {"message": "Status updated", "order_id": order_id, "status": order["status"]}
     if order.get("_stock_restore") is not None:        # set only when this call cancelled the order
@@ -1304,7 +1305,7 @@ def update_order_status_api(order_id: int, data: OrderStatusUpdate, user=Depends
 
 @router.get("/orders/{order_id}/invoice")
 def get_invoice_text(order_id: int, user=Depends(require_business)):
-    order = crud.get_order_by_id(order_id, user["business_id"])
+    order = crud.get_order_by_id(order_id, require_business_id(user))
     if not order: raise HTTPException(404, "Order not found")
     return {"invoice": generate_invoice_text(order)}
 
@@ -1313,12 +1314,12 @@ def get_invoice_text(order_id: int, user=Depends(require_business)):
 
 @router.get("/conversations")
 def get_conversations(user=Depends(require_business)):
-    return crud.get_conversations(user["business_id"])
+    return crud.get_conversations(require_business_id(user))
 
 
 @router.get("/conversations/{phone}")
 def get_chat(phone: str, user=Depends(require_business)):
-    return crud.get_messages_for_phone(user["business_id"], phone)
+    return crud.get_messages_for_phone(require_business_id(user), phone)
 
 
 # ── Broadcast ─────────────────────────────────────────────────────────────────
@@ -1337,7 +1338,7 @@ class BroadcastRequest(BaseModel):
 @router.post("/broadcast")
 def broadcast(body: BroadcastRequest, request: Request, user=Depends(require_business), _plan=Depends(require_plan("STARTER")), _restrict=Depends(require_not_restricted()), _verified=Depends(require_email_verified())):
     _rate_check("broadcast", request)
-    bid      = user["business_id"]
+    bid      = require_business_id(user)
     from services.restrictions import feature_blocked
     if feature_blocked(bid, "campaigns"):
         raise HTTPException(403, "Broadcasts are temporarily restricted for this account. Please contact support.")
@@ -1444,7 +1445,7 @@ def broadcast(body: BroadcastRequest, request: Request, user=Depends(require_bus
 
 @router.get("/customers")
 def get_customers(user=Depends(require_business)):
-    phones = crud.get_all_customer_phones(user["business_id"])
+    phones = crud.get_all_customer_phones(require_business_id(user))
     return {"phones": phones, "total": len(phones)}
 
 
@@ -1452,14 +1453,14 @@ def get_customers(user=Depends(require_business)):
 
 @router.get("/crm/segments")
 def crm_segments(user=Depends(require_business)):
-    return crud.get_segment_summary(user["business_id"])
+    return crud.get_segment_summary(require_business_id(user))
 
 
 @router.get("/crm/segments/{segment}")
 def crm_segment_customers(segment: str, user=Depends(require_business)):
     valid = {"vip", "loyal", "regular", "new", "prospect", "all"}
     if segment not in valid: raise HTTPException(400, f"Invalid segment. Use: {', '.join(sorted(valid))}")
-    return crud.get_customers_by_segment(user["business_id"], segment)
+    return crud.get_customers_by_segment(require_business_id(user), segment)
 
 
 class CustomerNameUpdate(BaseModel):
@@ -1480,22 +1481,22 @@ def crm_update_customer_name(phone: str, body: CustomerNameUpdate, user=Depends(
     if len(name) > 100:
         raise HTTPException(400, "Name is too long (max 100 characters)")
     try:
-        updated = crud.update_customer_name(phone, user["business_id"], name)
+        updated = crud.update_customer_name(phone, require_business_id(user), name)
         try:
             from crud.analytics import _cache_invalidate_business
-            _cache_invalidate_business(user["business_id"])
+            _cache_invalidate_business(require_business_id(user))
         except Exception as _swallowed_exc:
             from core.safelog import swallow as _swallow; _swallow(__name__, _swallowed_exc)
         return {"ok": True, "phone": phone, "customer_name": updated.get("customer_name", name)}
     except Exception as exc:
         log.error("crm_update_customer_name failed phone=%s: %s", phone, exc)
-        raise HTTPException(500, f"Could not save name: {exc}")
+        raise HTTPException(500, "Could not save name. Please try again.")
 
 
 @router.get("/crm/inactive")
 def crm_inactive(days: int = 30, user=Depends(require_business)):
     if days < 1 or days > 365: raise HTTPException(400, "days must be between 1 and 365")
-    return crud.get_inactive_customers(user["business_id"], inactive_days=days)
+    return crud.get_inactive_customers(require_business_id(user), inactive_days=days)
 
 
 # ── Campaigns ─────────────────────────────────────────────────────────────────
@@ -1520,7 +1521,7 @@ async def campaign_send(body: CampaignRequest, request: Request, user=Depends(re
         raise HTTPException(503, "Campaign sending is temporarily paused platform-wide. Please try again shortly.")
     _rate_check("campaign", request)
     from services.campaign_service import CampaignService, AUDIENCE_INFO
-    bid = user["business_id"]
+    bid = require_business_id(user)
     if body.audience not in AUDIENCE_INFO: raise HTTPException(400, f"Unknown audience: {list(AUDIENCE_INFO.keys())}")
     if len(body.message.strip()) < 3: raise HTTPException(400, "Message too short")
     if len(body.message) > 1024: raise HTTPException(400, "Message too long (max 1024 chars)")
@@ -1579,7 +1580,7 @@ def campaign_audiences():
 async def campaign_preview(body: CampaignRequest, user=Depends(require_business)):
     from services.campaign_service import CampaignService
     return await run_in_threadpool(
-        CampaignService.run, business_id=user["business_id"], audience=body.audience,
+        CampaignService.run, business_id=require_business_id(user), audience=body.audience,
         message=body.message, phone_list=body.phone_list,
         personalise_msg=body.personalise_msg, dry_run=True)
 
@@ -1604,7 +1605,7 @@ def get_template(template_id: str):
 @router.get("/payments/reminders/pending")
 def reminders_pending(user=Depends(require_business)):
     from workflows.payment_reminder import FIRST_REMINDER_HOURS, get_reminder_tier
-    stale = crud.get_stale_payment_orders(user["business_id"], older_than_hours=FIRST_REMINDER_HOURS)
+    stale = crud.get_stale_payment_orders(require_business_id(user), older_than_hours=FIRST_REMINDER_HOURS)
     enriched = [{
         "order_id": o.get("id"), "customer_phone": o.get("customer_phone"),
         "total_price": float(o.get("total_price") or 0),
@@ -1618,13 +1619,13 @@ def reminders_pending(user=Depends(require_business)):
 @router.post("/payments/reminders/send")
 async def reminders_send(dry_run: bool = False, user=Depends(require_business)):
     from workflows.payment_reminder import run_reminders_for_business
-    return run_reminders_for_business(user["business_id"], dry_run=dry_run)
+    return run_reminders_for_business(require_business_id(user), dry_run=dry_run)
 
 
 @router.post("/payments/reminders/{order_id}/nudge")
 async def reminder_nudge(order_id: int, dry_run: bool = False, user=Depends(require_business)):
     from workflows.payment_reminder import send_reminder, get_reminder_tier, _last_reminder_sent
-    bid   = user["business_id"]
+    bid   = require_business_id(user)
     order = get_order(order_id)
     if not order or order.get("business_id") != bid: raise HTTPException(404, f"Order {order_id} not found")
     pstatus = order.get("payment_status", "")
@@ -1640,7 +1641,7 @@ async def reminder_nudge(order_id: int, dry_run: bool = False, user=Depends(requ
 @router.get("/payments/reminders/{order_id}/preview")
 def reminder_preview(order_id: int, user=Depends(require_business)):
     from workflows.payment_reminder import build_reminder_message, get_reminder_tier
-    bid   = user["business_id"]
+    bid   = require_business_id(user)
     order = get_order(order_id)
     if not order or order.get("business_id") != bid: raise HTTPException(404, f"Order {order_id} not found")
     business = crud.get_business_by_id(bid)
@@ -1658,9 +1659,9 @@ def analytics_stats(user=Depends(require_business)):
     # Sprint 4: use 60s cached version to reduce Supabase load
     try:
         from crud.analytics import get_business_stats_cached
-        return get_business_stats_cached(user["business_id"])
+        return get_business_stats_cached(require_business_id(user))
     except Exception:
-        return crud.get_business_stats(user["business_id"])
+        return crud.get_business_stats(require_business_id(user))
 
 
 @router.get("/analytics/conversation-insights")
@@ -1673,30 +1674,30 @@ def analytics_conversation_insights(days: int = 30, user=Depends(require_busines
     dashboard can show an upsell card instead of an error.
     """
     from core.plan_guard import feature_access
-    access = feature_access("advanced_analytics", user["business_id"])
+    access = feature_access("advanced_analytics", require_business_id(user))
     if not access.get("allowed"):
         return {"allowed": False, "required_tier": access.get("required_tier"),
                 "upgrade_url": access.get("upgrade_url", "/pricing")}
 
     days = max(1, min(days, 90))
     from services.conversation_analytics import get_conversation_analytics
-    data = get_conversation_analytics(user["business_id"], hours=days * 24)
+    data = get_conversation_analytics(require_business_id(user), hours=days * 24)
     return {"allowed": True, **data}
 
 
 @router.get("/analytics/top-customers")
 def analytics_top_customers(limit: int = 10, user=Depends(require_business)):
-    return crud.get_top_customers(user["business_id"], limit=limit)
+    return crud.get_top_customers(require_business_id(user), limit=limit)
 
 
 @router.get("/analytics/low-stock")
 def analytics_low_stock(user=Depends(require_business)):
-    return crud.get_low_stock_products(user["business_id"])
+    return crud.get_low_stock_products(require_business_id(user))
 
 
 @router.post("/analytics/notify-low-stock")
 async def notify_low_stock_to_owner(user=Depends(require_business)):
-    bid  = user["business_id"]
+    bid  = require_business_id(user)
     biz  = crud.get_business_by_id(bid)
     if not biz: raise HTTPException(404, "Business not found")
     owner_phone = biz.get("contact_phone", "").strip()
@@ -1746,7 +1747,7 @@ class VoiceTranscribeRequest(BaseModel):
 @router.post("/voice/transcribe")
 async def voice_transcribe(body: VoiceTranscribeRequest, request: Request, user=Depends(require_business)):
     import os
-    bid      = user["business_id"]
+    bid      = require_business_id(user)
     _upload_rate_limit(request, bid)
     customer = crud.get_customer_by_id(body.customer_id, bid)
     if not customer: raise HTTPException(404, "Customer not found")
@@ -1818,7 +1819,7 @@ def analytics_handoff_stats(user=Depends(require_business)):
     import datetime as _dt
     from core.db import supabase as _sb
 
-    bid = user["business_id"]
+    bid = require_business_id(user)
 
     # ── Active pending handoffs (from existing function) ──────────────────────
     from workflows.human_handoff import get_pending_handoffs
@@ -1911,7 +1912,7 @@ def analytics_repeat_customers(user=Depends(require_business)):
     Return repeat customer metrics for the dashboard overview card.
     Repeat customer = has order_count > 1 in user_memory.
     """
-    bid = user["business_id"]
+    bid = require_business_id(user)
     try:
         from core.db import supabase as _sb
         res = (
@@ -1955,7 +1956,7 @@ async def import_products_csv(
     Returns {ok, imported, skipped, errors, columns_found}
     """
     import csv, io
-    bid       = user["business_id"]
+    bid       = require_business_id(user)
     _upload_rate_limit(request, bid)
     imported  = 0
     skipped   = 0
@@ -2064,13 +2065,13 @@ async def import_products_csv(
         raise
     except Exception as exc:
         log.error("import_products_csv error: %s", exc)
-        raise HTTPException(500, f"Import failed: {exc}")
+        raise HTTPException(500, "Import failed. Please try again.")
 
 @router.get("/analytics/satisfaction")
 def analytics_satisfaction(user=Depends(require_business)):
     """Sprint 5 — Customer satisfaction score from user_memory.last_rating."""
     from crud.analytics import get_satisfaction_score
-    return get_satisfaction_score(user["business_id"])
+    return get_satisfaction_score(require_business_id(user))
 
 
 # Parameterized route registered LAST among /analytics/* paths on purpose —
@@ -2112,7 +2113,7 @@ def crm_backfill_from_chats(user=Depends(require_business)):
     Safe to call multiple times — upsert on (phone, business_id), only fills
     in missing rows, never overwrites existing order/spend data.
     """
-    bid = user["business_id"]
+    bid = require_business_id(user)
     try:
         from core.db import supabase
         from datetime import datetime, timezone
@@ -2194,4 +2195,4 @@ def crm_backfill_from_chats(user=Depends(require_business)):
         }
     except Exception as exc:
         log.error("crm_backfill_from_chats error: %s", exc)
-        raise HTTPException(500, f"Backfill failed: {exc}")
+        raise HTTPException(500, "Backfill failed. Please try again.")

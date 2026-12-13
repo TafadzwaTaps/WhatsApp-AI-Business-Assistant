@@ -439,7 +439,7 @@ def test_default_sender_posts_the_payload_to_the_configured_graph_version(http, 
     calls, state = http
     payload = wt.build_payload(P1, _tpl(), {"customer_name": "A", "order_id": "7"})
     assert wt._default_send({"id": 1}, payload) == {"ok": True, "id": "wamid.1"}
-    assert calls[0]["url"] == "https://graph.facebook.com/v18.0/PID/messages" and calls[0]["json"] == payload
+    assert calls[0]["url"] == "https://graph.facebook.com/v25.0/PID/messages" and calls[0]["json"] == payload
     monkeypatch.setenv("WA_GRAPH_VERSION", "v24.0")
     wt._default_send({"id": 1}, payload)
     assert calls[1]["url"] == "https://graph.facebook.com/v24.0/PID/messages"
@@ -476,10 +476,10 @@ def test_the_version_setting_is_validated():
     import os
     from core.wa_version import graph_version, graph_url
     os.environ.pop("WA_GRAPH_VERSION", None)
-    assert graph_version() == "v18.0"
+    assert graph_version() == "v25.0"
     for bad in ("24", "v24", "latest", "v24.0/../x", " "):
         os.environ["WA_GRAPH_VERSION"] = bad
-        assert graph_version() == "v18.0", bad
+        assert graph_version() == "v25.0", bad
     os.environ["WA_GRAPH_VERSION"] = "v24.0"
     try:
         assert graph_url("/123/messages") == "https://graph.facebook.com/v24.0/123/messages"

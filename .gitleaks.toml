@@ -1,0 +1,7 @@
+# Gitleaks configuration: the default rules plus one reviewed false positive.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Public, test-only Fernet key used by backend/tests/conftest.py and .github/workflows/ci.yml; it protects no real data."
+regexes = ['''vqjwHchtwFX0fcKKZGaWUPVQYRQynhRPFaCJiwUPtJw''']

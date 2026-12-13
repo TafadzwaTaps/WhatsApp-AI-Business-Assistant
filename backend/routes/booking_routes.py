@@ -166,6 +166,9 @@ def public_booking_create(slug: str, data: PublicBookingCreate, request: Request
         raise HTTPException(404, "Business not found")
     if not biz.get("is_service_business"):
         raise HTTPException(404, "This business does not accept bookings")
+    from core import plan_guard as _pg          # flag-gated; neutral message, no billing detail
+    if _pg.automation_restricted(biz["id"]):
+        raise HTTPException(409, _pg.CUSTOMER_PAUSE_MESSAGE)
 
     # Basic duplicate-attempt guard — a customer double-tapping "Confirm"
     # (or a scripted retry) shouldn't create two identical bookings a few

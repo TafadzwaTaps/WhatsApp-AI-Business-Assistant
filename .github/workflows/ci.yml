@@ -1,0 +1,130 @@
+# WaziBot CI (P0 DOCS-CI). Checks only: NO deploy, NO secrets, NO network calls to production.
+# Design notes and coverage gaps: docs/ai-development/P0_CI_PLAN.md
+#
+# Every environment value below is a DUMMY marked "test". Nothing here is a real credential, and the
+# workflow reads no repository or organisation secrets (the built-in GITHUB_TOKEN is used only by the
+# secret scan, read-only). Actions are pinned to full commit SHAs, read with
+# `git ls-remote` from each action's GitHub repository on 2026-12-13 (the tag is in the trailing comment).
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, ui-enhancement]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # backend/requirements.lock was generated on Python 3.14.3 and the full suite passed there.
+  # The Render Python version is UNVERIFIED (see P0_PRODUCTION_VERIFICATION_CHECKLIST.md); align this later.
+  PYTHON_VERSION: "3.14"
+  NODE_VERSION: "22"
+
+jobs:
+  backend:
+    name: Backend tests (pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      # Synthetic, test-only values. They exist so modules that refuse to start without configuration can
+      # be imported. tests/conftest.py also injects a fake core.db, so no database is ever contacted.
+      APP_ENV: "test"
+      SECRET_KEY: "ci-test-only-not-a-real-secret-0123456789abcdef"
+      FERNET_KEY: "vqjwHchtwFX0fcKKZGaWUPVQYRQynhRPFaCJiwUPtJw="   # public test key, same as tests/conftest.py
+      SUPABASE_URL: "https://example.invalid"
+      SUPABASE_KEY: "ci-test-only-dummy-supabase-key"
+      WHATSAPP_APP_SECRET: "ci-test-only-dummy-app-secret"
+      VERIFY_TOKEN: "ci-test-only-dummy-verify-token"
+      CRON_SECRET: "ci-test-only-dummy-cron-secret"
+      # Deliberately NOT set: ALLOW_UNSIGNED_WEBHOOKS, RENDER, any STRIPE_*, OPENAI_*, RESEND_*, META tokens.
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.lock
+            backend/requirements.txt
+
+      # Node is needed because several pytest wrappers run backend/tests/*_check.js (they skip without it).
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install pinned dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.lock
+
+      - name: Run backend test suite
+        # pytest.ini sets pythonpath=backend relative to the repo root; run from backend/ and override so
+        # the same import root is used from this working directory.
+        run: python -m pytest -q -p no:cacheprovider --rootdir=. -o pythonpath=. -o testpaths=tests
+
+  dependency-audit:
+    name: Dependency audit (pip-audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: pip-audit against the pinned lock file
+        # The two ignored IDs are the ones recorded in the header of backend/requirements.lock as having no
+        # fix available and not being reachable (HS256 + symmetric SECRET_KEY). Re-evaluate them when a fix exists.
+        run: |
+          python -m pip install --upgrade pip
+          pip install "pip-audit==2.9.0"
+          pip-audit -r backend/requirements.lock --disable-pip --no-deps \
+            --ignore-vuln PYSEC-2026-1325 --ignore-vuln PYSEC-2026-4298
+
+  secret-scan:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read   # the action lists the PR's commits
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0   # scan history, not just the tip
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}   # built-in, read-only token; not a stored secret
+          GITLEAKS_ENABLE_COMMENTS: "false"           # commenting would need write access
+          # GITLEAKS_LICENSE is only required for organisation-owned repositories; for those, either add the
+          # license as a repository secret or replace this step with the documented alternative in P0_CI_PLAN.md.
+
+  web:
+    name: Web syntax checks (node --check)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Syntax-check every static/*.js file
+        # node --check parses without executing, so nothing runs and no browser is needed.
+        run: |
+          set -e
+          count=0
+          for f in static/*.js; do
+            echo "node --check $f"
+            node --check "$f"
+            count=$((count + 1))
+          done
+          echo "Checked $count files"

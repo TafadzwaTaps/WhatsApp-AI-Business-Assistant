@@ -33,13 +33,13 @@ Rollback SQL is in each file's header. Run one at a time, check the app log for 
 
 ## 3. Environment variables (names found in code; set in Render, never commit values)
 - **Core:** `SECRET_KEY`, `FERNET_KEY`, `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_KEY`, `SUPABASE_ANON_KEY`, `ALLOWED_ORIGINS`, `TRUSTED_PROXY_DEPTH`, `CRON_SECRET`, `EDGE_SHARED_SECRET`, `SENTRY_DSN`, `WEB_CONCURRENCY` (must stay 1), `RENDER`, `WAZIBOT_URL`, `WAZIBOT_STATIC_DIR`.
-- **WhatsApp:** `VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `SHARED_WA_TOKEN`, `SHARED_PHONE_NUMBER_ID`, `SHARED_WA_PHONE`, `SHARED_WHATSAPP_NUMBER`, `META_MEDIA_EXTRA_HOSTS`, `ALLOW_UNSIGNED_WEBHOOKS` (never in production), `WA_GRAPH_VERSION` (default `v18.0`), `WA_MARKETING_CONSENT_REQUIRED` (`0` = emergency off), `WA_TEMPLATE_MAX_PER_RUN`, `WA_CATALOG_BATCH_SIZE`.
+- **WhatsApp:** `VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `SHARED_WA_TOKEN`, `SHARED_PHONE_NUMBER_ID`, `SHARED_WA_PHONE`, `SHARED_WHATSAPP_NUMBER`, `META_MEDIA_EXTRA_HOSTS`, `ALLOW_UNSIGNED_WEBHOOKS` (never in production), `WA_GRAPH_VERSION` (default `v25.0`), `WA_MARKETING_CONSENT_REQUIRED` (`0` = emergency off), `WA_TEMPLATE_MAX_PER_RUN`, `WA_CATALOG_BATCH_SIZE`.
 - **Billing:** `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_*` (starter/growth/business × monthly/annual), `PAYPAL_WEBHOOK_ID`, `PAYMENT_WEBHOOK_SECRET`, `BILLING_PAST_DUE_GRACE_DAYS`, `PRICING_DISPLAY_RATES` (optional JSON for display-only local-currency estimates).
 - **Email / AI / other:** `RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_MAILING_ADDRESS`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `AI_RESPONSE_LLM_*`, `IMAGE_UNDERSTANDING_*`, `MODERATION_VISION_MODEL_*`, `LIBRETRANSLATE_*`, `GOOGLE_CALENDAR_ID`, `GOOGLE_CREDENTIALS_JSON`, `SUPER_ADMIN_USERNAME`, `SUPER_ADMIN_PASSWORD`, `PASSWORD_BREACH_CHECK`, `COOKIE_AUTH_ENABLED` (off), `COOKIE_AUTH_ALLOWED_ORIGINS`, `CSP_REPORT_ONLY`, `CART_RECOVERY_IDLE_MINUTES`, `REENGAGEMENT_*`, `DEFAULT_PAYMENT_NAME`, `DEFAULT_PAYMENT_NUMBER`.
 
 ## 4. Safe switches (no deploy needed beyond changing the variable)
 - Consent gating off: `WA_MARKETING_CONSENT_REQUIRED=0`.
-- Back to the old Graph version: unset `WA_GRAPH_VERSION`.
+- Back to an older Graph version: set `WA_GRAPH_VERSION` explicitly (for example `v24.0`). Unsetting it gives the code default, `v25.0`.
 - Remove local-currency estimates: unset `PRICING_DISPLAY_RATES`.
 - Cookie auth stays off unless `COOKIE_AUTH_ENABLED` is set (staging first: `COOKIE_AUTH_STAGE2_STAGING_RUNBOOK.md`).
 
