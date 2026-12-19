@@ -2838,7 +2838,7 @@ async function loadSettings() {
   // Load business profile
   try {
     const b = await apiFetch('/me');
-    if (!b) return;
+    if (!b) { if (typeof renderWaStatus === 'function') renderWaStatus(null); return; }
     _setVal('set-biz-name',      b.name || '');
     // Show the stored greeting and delivery fee, so saving the AI or Delivery
     // form no longer overwrites them with an empty box.
@@ -2900,20 +2900,8 @@ async function loadSettings() {
     // it), so that field is intentionally left blank for the owner to
     // re-enter only if they're changing it.
     _setVal('set-wa-phone-id', b.whatsapp_phone_id || '');
-    const waStatusEl = document.getElementById('wa-connection-status');
-    if (waStatusEl) {
-      if (b.whatsapp_phone_id) {
-        waStatusEl.textContent = '● Dedicated number configured';
-        waStatusEl.style.color = 'var(--green)';
-      } else if (b.use_shared_number) {
-        waStatusEl.textContent = '● Using WaziBot shared number';
-        waStatusEl.style.color = 'var(--green)';
-      } else {
-        waStatusEl.textContent = '○ Not configured';
-        waStatusEl.style.color = 'var(--text-dim)';
-      }
-    }
-  } catch(e) { console.warn('loadSettings /me:', e.message); }
+    if (typeof renderWaStatus === 'function') renderWaStatus(b);
+  } catch(e) { console.warn('loadSettings /me:', e.message); if (typeof renderWaStatus === 'function') renderWaStatus(null); }
 
   // Load payment settings
   try {
@@ -3561,6 +3549,7 @@ async function saveWhatsAppConnection() {
     })});
     toast('✅ WhatsApp connection saved');
     invalidateMeCache();
+    renderWaStatus({ whatsapp_phone_id: phoneId });
     _setVal('set-wa-token', '');   // never leave a token sitting in the input after save
     await testWhatsAppConnection();
   } catch(e) { toast('Failed: ' + e.message, true); }
@@ -3582,6 +3571,187 @@ async function testWhatsAppConnection() {
     if (resultEl) resultEl.innerHTML = `<span style="color:#ff5252">❌ ${escHtml(e.message)}</span>`;
   }
 }
+
+// ── WHATSAPP STATUS + TEMPLATE CHECKER ─────────────────────────────────────
+// Status reflects saved business settings only; it does not test the connection.
+// Pass null when the business data could not be loaded.
+function renderWaStatus(b) {
+  let short = '○ Status unavailable', color = 'var(--text-dim)';
+  let title = 'WhatsApp status unavailable';
+  let detail = 'Your settings could not be loaded. Reload the page to try again.';
+  if (b && b.whatsapp_phone_id) {
+    short = '● Dedicated number configured'; color = 'var(--green)';
+    title = 'Dedicated number configured';
+    detail = 'Your own number is saved. Use Test Connection in Settings, Payments tab, to check it.';
+  } else if (b && b.use_shared_number) {
+    short = '● Using WaziBot shared number'; color = 'var(--green)';
+    title = 'Using WaziBot shared number';
+    detail = 'Your store uses the WaziBot platform WhatsApp number.';
+  } else if (b) {
+    short = '○ Not configured';
+    title = 'WhatsApp not configured';
+    detail = 'Add your number in the WhatsApp Connection panel, in Settings, Payments tab.';
+  }
+  const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; return el; };
+  const shortEl = set('wa-connection-status', short);
+  if (shortEl) shortEl.style.color = color;
+  set('wa-status-title', title);
+  set('wa-status-detail', detail);
+}
+
+const _TPLC_MAX_BUTTONS = 10;
+let _tplcButtonSeq = 0;
+let _tplcRevision = 0;           // bumps on every edit, so a late response is dropped
+const _tplcSampleValues = Object.create(null);   // keeps typed samples while the body is edited
+
+// Body variables, unique, in order of first appearance. Same pattern as the server
+// (wa_template_checker.py), so samples line up even when a variable is malformed.
+function tplcVariables(body) {
+  const found = [];
+  for (const m of String(body || '').matchAll(/\{\{([^{}]*)\}\}/g)) {
+    if (!found.includes(m[1])) found.push(m[1]);
+  }
+  return found;
+}
+
+function _tplcEl(tag, text, attrs) {
+  const el = document.createElement(tag);
+  if (text) el.textContent = text;
+  Object.entries(attrs || {}).forEach(([k, v]) => el.setAttribute(k, v));
+  return el;
+}
+
+function _tplcField(id, labelText, control) {
+  const group = _tplcEl('div', '', { class: 'form-group' });
+  control.id = id;
+  group.append(_tplcEl('label', labelText, { for: id }), control);
+  return group;
+}
+
+function tplcRenderSamples() {
+  const box = document.getElementById('tplc-samples');
+  const vars = tplcVariables(_getVal('tplc-body'));
+  const key = vars.join(',');
+  document.getElementById('tplc-header-sample-group').style.display =
+    tplcVariables(_getVal('tplc-header')).length ? '' : 'none';
+  if (box.dataset.vars === key) return;   // unchanged: leave the inputs alone
+  box.dataset.vars = key;
+  box.textContent = '';
+  vars.forEach((name, i) => {
+    const input = _tplcEl('input', '', { type: 'text', maxlength: '200', 'data-var': name });
+    input.value = _tplcSampleValues[name] || '';
+    box.append(_tplcField('tplc-sample-' + i, 'Sample value for {{' + name + '}}', input));
+  });
+}
+
+function tplcAddButton() {
+  const list = document.getElementById('tplc-buttons');
+  if (list.children.length >= _TPLC_MAX_BUTTONS) { toast('A template can have up to 10 buttons', true); return; }
+  const n = ++_tplcButtonSeq;
+  const row = _tplcEl('div', '', { role: 'group', 'aria-label': 'Template button', style: 'border:1px solid var(--border);border-radius:8px;padding:12px 12px 0;margin-bottom:10px;' });
+  const type = _tplcEl('select', '', { 'data-part': 'type' });
+  [['quick_reply', 'Quick reply'], ['url', 'Website link'], ['phone', 'Call phone number'], ['copy_code', 'Copy code']]
+    .forEach(([value, label]) => type.append(_tplcEl('option', label, { value })));
+  const text = _tplcEl('input', '', { type: 'text', maxlength: '100', 'data-part': 'text' });
+  const url = _tplcEl('input', '', { type: 'url', maxlength: '2100', 'data-part': 'url', placeholder: 'https://example.com/orders' });
+  const urlGroup = _tplcField('tplc-btn-url-' + n, 'Link URL', url);
+  urlGroup.style.display = 'none';
+  type.addEventListener('change', () => { urlGroup.style.display = type.value === 'url' ? '' : 'none'; });
+  const remove = _tplcEl('button', 'Remove button', { type: 'button', class: 'btn btn-ghost', style: 'margin-bottom:12px;' });
+  remove.addEventListener('click', () => {
+    row.remove();
+    tplcClearResults();
+    document.getElementById('tplc-add-button').focus();
+  });
+  row.append(_tplcField('tplc-btn-type-' + n, 'Button type', type), _tplcField('tplc-btn-text-' + n, 'Button text', text), urlGroup, remove);
+  list.append(row);
+  tplcClearResults();
+  type.focus();
+}
+
+function tplcClearResults() {
+  _tplcRevision++;
+  document.getElementById('tplc-results').textContent = '';
+}
+
+function tplcFormChanged(event) {
+  const t = event.target;
+  if (t.dataset && t.dataset.var !== undefined) _tplcSampleValues[t.dataset.var] = t.value;
+  if (t.id === 'tplc-body' || t.id === 'tplc-header') tplcRenderSamples();
+  tplcClearResults();
+}
+
+// Request body for POST /me/whatsapp/templates/check; empty optional fields are omitted.
+function tplcBuildPayload() {
+  const body = _getVal('tplc-body');
+  const payload = { category: _getVal('tplc-category'), body };
+  ['name', 'language', 'header', 'footer'].forEach(field => {
+    const value = _getVal('tplc-' + field).trim();
+    if (value) payload[field] = value;
+  });
+  const buttons = Array.from(document.getElementById('tplc-buttons').children).map(row => {
+    const part = p => row.querySelector('[data-part="' + p + '"]').value.trim();
+    const button = { type: part('type'), text: part('text') };
+    if (button.type === 'url' && part('url')) button.url = part('url');
+    return button;
+  });
+  if (buttons.length) payload.buttons = buttons;
+  const samples = tplcVariables(body).map(name => (_tplcSampleValues[name] || '').trim());
+  if (samples.some(Boolean)) payload.samples = samples;   // blanks stay to keep positions
+  const headerSample = tplcVariables(payload.header || '').length ? _getVal('tplc-header-sample').trim() : '';
+  if (headerSample) payload.header_sample = headerSample;
+  return payload;
+}
+
+// textContent only: server messages and user text are never parsed as HTML.
+function tplcRenderResult(res) {
+  const box = document.getElementById('tplc-results');
+  box.textContent = '';
+  const findings = Array.isArray(res.findings) ? res.findings : [];
+  let summary = 'Likely issues found';
+  if (res.result === 'no_common_issues_found') {
+    summary = findings.length ? 'No common errors found. Please review the warnings below.' : 'No common issues found';
+  }
+  box.append(_tplcEl('div', summary, { style: 'font-weight:700;font-size:14px;margin-bottom:8px;color:var(--text);' }));
+  if (findings.length) {
+    const list = _tplcEl('ul', '', { style: 'list-style:none;padding:0;margin:0 0 10px;' });
+    findings.forEach(f => {
+      const isError = f.severity === 'error';
+      const item = _tplcEl('li', '', { style: 'border-left:3px solid ' + (isError ? 'var(--red)' : 'var(--amber)') + ';padding:2px 0 2px 10px;margin-bottom:8px;' });
+      const label = (isError ? 'Error' : 'Warning') + (f.field ? ' (' + f.field + ')' : '') + ': ';
+      item.append(_tplcEl('strong', label), _tplcEl('span', String(f.message || '')));
+      list.append(item);
+    });
+    box.append(list);
+  }
+  if (res.disclaimer) box.append(_tplcEl('div', String(res.disclaimer), { style: 'color:var(--text-dim);' }));
+  if (res.rules_date) box.append(_tplcEl('div', 'Rules as of ' + res.rules_date, { style: 'color:var(--text-dim);' }));
+}
+
+async function checkWaTemplate(event) {
+  if (event) event.preventDefault();
+  const btn = document.getElementById('tplc-check-btn');
+  if (btn.disabled) return;
+  if (!_getVal('tplc-body').trim()) {
+    toast('Enter the template body to check', true);
+    document.getElementById('tplc-body').focus();
+    return;
+  }
+  tplcClearResults();
+  const revision = _tplcRevision;
+  try {
+    setLoading(btn, true);
+    btn.disabled = true;   // setLoading only blocks the pointer; this also blocks Enter
+    const res = await apiFetch('/me/whatsapp/templates/check', { method: 'POST', body: JSON.stringify(tplcBuildPayload()) });
+    if (res && revision === _tplcRevision) tplcRenderResult(res);
+  } catch (e) {
+    toast('Could not check the template: ' + e.message, true);
+  } finally {
+    setLoading(btn, false);
+    btn.disabled = false;
+  }
+}
+// ── TEMPLATE CHECKER END ───────────────────────────────────────────────────
 
 // ── CURRENCY CONVERSION (Convert My Prices) ───────────────────────────────
 // "from" currency = the business's currently SAVED currency (fetched fresh

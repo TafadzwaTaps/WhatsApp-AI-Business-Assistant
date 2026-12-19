@@ -2451,16 +2451,11 @@
           <div class="panel-header"><div class="panel-title">WhatsApp Status</div></div>
           <div class="panel-body">
             <div class="wa-status-card">
-              <div class="wa-status-icon">✅</div>
-              <div>
-                <div style="font-weight:700;font-size:14px;margin-bottom:4px;">Connected to Shared Number</div>
-                <div style="font-size:12px;font-family:var(--mono);color:var(--text-dim);">Your store is powered by the WaziBot platform WhatsApp number. No setup needed.</div>
+              <div class="wa-status-icon"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-phone"/></svg></div>
+              <div role="status">
+                <div id="wa-status-title" style="font-weight:700;font-size:14px;margin-bottom:4px;">Checking WhatsApp setup…</div>
+                <div id="wa-status-detail" style="font-size:12px;font-family:var(--mono);color:var(--text-dim);line-height:1.6;"></div>
               </div>
-            </div>
-            <div style="margin-top:16px;font-size:11px;font-family:var(--mono);color:var(--text-dim);line-height:1.8;">
-              🟢 WhatsApp: <strong style="color:var(--green)">Active</strong><br>
-              🟢 AI Ordering: <strong style="color:var(--green)">Enabled</strong><br>
-              🟢 Payments: <strong style="color:var(--green)">Ready</strong>
             </div>
           </div>
         </div>
@@ -3043,6 +3038,18 @@
         </div>
 
         <div class="panel">
+          <div class="panel-header"><div class="panel-title">Before You Connect</div></div>
+          <div class="panel-body" style="font-size:12px;font-family:var(--mono);color:var(--text-dim);line-height:1.7;">
+            <div style="font-weight:700;color:var(--text);">24-hour window</div>
+            <p id="wa-window-guidance" style="margin:4px 0 14px;">You can reply freely for 24 hours after a customer's last message. After that, WhatsApp only allows a message template that Meta has approved.</p>
+            <div style="font-weight:700;color:var(--amber);">WhatsApp Business app</div>
+            <p id="wa-bizapp-warning" style="margin:4px 0 14px;">A number already used in WhatsApp or the WhatsApp Business app must be deleted from the app before it can be connected to the Cloud API, and you can then no longer use it in the app. Save anything you need first. WaziBot does not yet support using both on one number, so use a different number if you want to keep the app.</p>
+            <div style="font-weight:700;color:var(--text);">Message templates</div>
+            <p id="wa-template-guidance" style="margin:4px 0 0;">Templates are created and reviewed in Meta's WhatsApp Manager. WaziBot can check a draft for common problems. Only Meta decides whether it is approved.</p>
+          </div>
+        </div>
+
+        <div class="panel">
           <div class="panel-header"><div class="panel-title"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-wallet"/></svg> Cash &amp; Currency</div></div>
           <div class="panel-body">
             <div class="form-row">
@@ -3116,6 +3123,58 @@
           <div class="panel-header"><div class="panel-title">Status</div></div>
           <div class="panel-body">
             <div id="payment-settings-status" style="font-size:12px;font-family:var(--mono);line-height:2;"></div>
+          </div>
+        </div>
+
+        <div class="panel" id="wa-template-checker" style="grid-column:1/-1;min-width:0;">
+          <div class="panel-header"><div class="panel-title">WhatsApp message template checker</div></div>
+          <div class="panel-body">
+            <p id="tplc-disclaimer" style="font-size:12px;font-family:var(--mono);color:var(--text-dim);line-height:1.6;margin-bottom:14px;">This checks common rules only. It cannot promise approval; Meta decides.</p>
+            <form id="tplc-form" novalidate onsubmit="checkWaTemplate(event)" oninput="tplcFormChanged(event)">
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="tplc-category">Category</label>
+                  <select id="tplc-category">
+                    <option value="utility">Utility</option>
+                    <option value="marketing">Marketing</option>
+                    <option value="authentication">Authentication</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="tplc-language">Language code (optional)</label>
+                  <input type="text" id="tplc-language" placeholder="e.g. en_US" maxlength="20" autocomplete="off"/>
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="tplc-name">Template name (optional)</label>
+                <input type="text" id="tplc-name" placeholder="e.g. order_update" maxlength="600" autocomplete="off"/>
+              </div>
+              <div class="form-group">
+                <label for="tplc-header">Header text (optional)</label>
+                <input type="text" id="tplc-header" maxlength="200"/>
+              </div>
+              <div class="form-group" id="tplc-header-sample-group" style="display:none;">
+                <label for="tplc-header-sample">Sample value for the header variable</label>
+                <input type="text" id="tplc-header-sample" maxlength="200"/>
+              </div>
+              <div class="form-group">
+                <label for="tplc-body">Body</label>
+                <textarea id="tplc-body" rows="5" maxlength="4000" required aria-describedby="tplc-body-hint" placeholder="Hi {{1}}, your order {{2}} is ready."></textarea>
+                <div id="tplc-body-hint" style="font-size:11px;font-family:var(--mono);color:var(--text-dim);">Write variables as {{1}} or {{first_name}}. A sample field appears for each one.</div>
+              </div>
+              <div id="tplc-samples"></div>
+              <div class="form-group">
+                <label for="tplc-footer">Footer (optional)</label>
+                <input type="text" id="tplc-footer" maxlength="200"/>
+              </div>
+              <fieldset style="border:none;padding:0;margin:0 0 14px;min-width:0;">
+                <legend style="font-size:11px;font-family:var(--mono);color:var(--text-dim);text-transform:uppercase;letter-spacing:1px;margin-bottom:8px;">Buttons (optional)</legend>
+                <div id="tplc-buttons"></div>
+                <button type="button" class="btn btn-ghost" id="tplc-add-button" onclick="tplcAddButton()">Add button</button>
+              </fieldset>
+              <button type="submit" class="btn btn-primary" id="tplc-check-btn">Check</button>
+            </form>
+            <div id="tplc-results" aria-live="polite" style="margin-top:14px;font-size:12px;font-family:var(--mono);line-height:1.6;overflow-wrap:anywhere;"></div>
           </div>
         </div>
       </div>

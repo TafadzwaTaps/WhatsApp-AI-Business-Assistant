@@ -248,9 +248,12 @@ select option{background:var(--surface2);}
       </select>
     </div>
     <div id="dedicated-fields" style="display:none;">
+      <div class="notice" role="note" style="border-color:var(--amber);">
+        <span id="ob-bizapp-warning">A number already used in WhatsApp or the WhatsApp Business app must be deleted from the app before it can be connected to the Cloud API, and you can then no longer use it in the app. Save anything you need first. WaziBot does not yet support using both on one number, so use a different number if you want to keep the app.</span>
+      </div>
       <div class="form-group">
         <label>Meta Phone Number ID</label>
-        <input id="f-phone-id" type="text" placeholder="From Meta Developer Portal"/>
+        <input id="f-phone-id" type="text" placeholder="From Meta Developer Portal" aria-describedby="ob-bizapp-warning"/>
       </div>
       <div class="form-group">
         <label>Meta Access Token</label>
