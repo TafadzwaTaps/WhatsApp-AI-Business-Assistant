@@ -259,6 +259,8 @@ select option{background:var(--surface2);}
         <label>Meta Access Token</label>
         <input id="f-token" type="password" placeholder="EAAxxxxxxx…"/>
       </div>
+      <div class="ferr" id="e-wa" role="alert"></div>
+      <p class="step-sub">No details yet? Leave both fields empty and add them later in Settings.</p>
     </div>
     <div class="btn-row">
       <button class="btn-back" onclick="goStep(2)">← Back</button>
@@ -339,8 +341,8 @@ select option{background:var(--surface2);}
   <div class="step" id="step7">
     <div class="success">
       <div class="success-icon">🎉</div>
-      <h2>You're Live!</h2>
-      <p>Your AI WhatsApp assistant is active and ready to take orders.<br/>
+      <h2 id="success-title">You're Live!</h2>
+      <p id="success-text">Your AI WhatsApp assistant is active and ready to take orders.<br/>
          Customers can now message you on WhatsApp and your bot will handle them automatically.</p>
       <div class="creds-box" id="creds-box"></div>
       <a href="/dashboard" class="btn-go">Open My Dashboard →</a>
@@ -387,6 +389,9 @@ function validate(goingTo) {
     const name = val('f-biz-name');
     if (!name) { err('e-biz-name', 'Business name is required'); return false; }
   }
+  if (goingTo === 4 && val('f-connection') === 'dedicated' && !val('f-phone-id') !== !val('f-token')) {
+    err('e-wa', 'Enter both the Phone Number ID and the access token, or leave both empty.'); return false;
+  }
   if (goingTo === 6) {
     const pn = val('f-prod-name'), pp = val('f-prod-price');
     if (!pn) { err('e-prod-name', 'Product name is required'); return false; }
@@ -419,7 +424,7 @@ function buildSummary() {
   const rows = [
     ['Business', val('f-biz-name')],
     ['Category', val('f-category') || 'General'],
-    ['WhatsApp', val('f-connection') === 'shared' ? 'Shared WaziBot Number' : 'Dedicated ('+val('f-phone-id')+')'],
+    ['WhatsApp', val('f-connection') === 'shared' ? 'Shared WaziBot Number' : (val('f-phone-id') ? 'Dedicated ('+val('f-phone-id')+')' : 'Own number (add later in Settings)')],
     ['AI Role', val('f-ai-role')],
     ['First Product', val('f-prod-name') + ' — $' + parseFloat(val('f-prod-price')||0).toFixed(2)],
   ];
@@ -441,6 +446,17 @@ async function launch() {
     const connType = val('f-connection');
     const headers  = { 'Content-Type': 'application/json' };
     if (token) headers['Authorization'] = 'Bearer ' + token;
+
+    // Own number: save the credentials first and stop on failure, so a retry
+    // cannot duplicate anything created further down.
+    waResult = 'shared';
+    if (connType === 'dedicated') {
+      waResult = 'later';
+      if (val('f-phone-id') && val('f-token')) {
+        await saveOwnNumber(headers);
+        waResult = await checkOwnNumber(headers);
+      }
+    }
 
     // Step 4: whatsapp connection
     await safeFetch('/onboarding/step/4', {
@@ -506,12 +522,34 @@ async function launch() {
     showSuccess();
 
   } catch (e) {
-    err('e-launch', 'Setup failed: ' + e.message + '. Please try again or skip to dashboard.');
+    err('e-launch', 'Setup failed: ' + e.message.replace(/\.$/, '') + '. Please try again or skip to dashboard.');
     btn.disabled  = false;
     btn.textContent = '🚀 Launch My Bot';
   } finally {
     document.getElementById('loading').classList.remove('show');
   }
+}
+
+let waResult = 'shared';   // shared | ok | unverified | later
+
+async function saveOwnNumber(headers) {
+  const res = await fetch(API + '/me', {
+    method: 'PATCH', headers,
+    body: JSON.stringify({ whatsapp_phone_id: val('f-phone-id'), whatsapp_token: val('f-token') }),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(typeof data.detail === 'string' ? data.detail : 'Could not save your WhatsApp details');
+  }
+  document.getElementById('f-token').value = '';   // never leave the token in the page
+}
+
+async function checkOwnNumber(headers) {
+  try {
+    const res = await fetch(API + '/me/test-whatsapp', { headers });
+    const data = await res.json();
+    return res.ok && data.ok ? 'ok' : 'unverified';
+  } catch (_) { return 'unverified'; }
 }
 
 async function safeFetch(path, opts) {
@@ -522,12 +560,22 @@ async function safeFetch(path, opts) {
 
 function showSuccess() {
   const bizName = localStorage.getItem('wazi_biz') || val('f-biz-name');
-  const connType = val('f-connection');
+  const waLabel = {
+    shared:     'WaziBot Shared Number ✓',
+    ok:         'Dedicated Number ✓',
+    unverified: 'Dedicated number saved. The connection check failed: test it in Settings.',
+    later:      'Not connected yet: add your number in Settings.',
+  }[waResult];
+  if (waResult === 'later' || waResult === 'unverified') {
+    document.getElementById('success-title').textContent = 'Setup saved';
+    document.getElementById('success-text').textContent =
+      'Your store is set up. Finish connecting WhatsApp in Settings before customers can message your own number.';
+  }
   document.getElementById('creds-box').innerHTML = `
     <div class="label">Business</div>
     <div class="val">${esc(bizName)}</div>
     <div class="label">WhatsApp</div>
-    <div class="val">${connType === 'shared' ? 'WaziBot Shared Number ✓' : 'Dedicated Number ✓'}</div>
+    <div class="val">${waLabel}</div>
     <div class="label">First Product</div>
     <div class="val">${esc(val('f-prod-name'))} — $${parseFloat(val('f-prod-price')||0).toFixed(2)}</div>`;
   document.getElementById('progress').style.width = '100%';

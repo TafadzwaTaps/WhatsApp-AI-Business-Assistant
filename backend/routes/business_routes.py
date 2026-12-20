@@ -299,6 +299,8 @@ def update_me(data: BusinessUpdate, user=Depends(require_business), request: Req
         existing = crud.get_business_by_phone_id(new_phone_id)
         if existing and existing["id"] != require_business_id(user):
             raise HTTPException(400, "That WhatsApp Phone Number ID is already registered.")
+        # A business with its own number no longer uses the shared one (follow-ups and site links read this).
+        safe["use_shared_number"] = False
 
     if safe.get("currency_symbol") is not None:
         from crud._helpers import clean_currency_symbol
