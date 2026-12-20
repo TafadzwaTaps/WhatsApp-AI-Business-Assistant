@@ -9,6 +9,7 @@ from __future__ import annotations
 from fastapi.routing import APIRoute, APIWebSocketRoute
 
 from main import app
+from _routes_util import iter_routes
 
 # Public pages, assets and read-only public data.
 PUBLIC = """
@@ -123,7 +124,7 @@ def _dependency_calls(dependant):
 
 def _unauthenticated_routes() -> set:
     found = set()
-    for r in app.routes:
+    for r in iter_routes(app.routes):
         if isinstance(r, APIRoute):
             if "get_current_user" not in set(_dependency_calls(r.dependant)):
                 found |= {f"{m} {r.path}" for m in r.methods - {"HEAD", "OPTIONS"}}

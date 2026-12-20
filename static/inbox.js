@@ -804,6 +804,12 @@ async function loadMessages(customerId, reset = false) {
     }
 
   } catch (e) {
+    if (!reset) {
+      // Older page failed: keep what is on screen and let "load more" retry the same page.
+      msgOffset = Math.max(0, msgOffset - msgLimit);
+      showToast('Could not load older messages: ' + e.message, true);
+      return;
+    }
     if (container) {
       container.innerHTML =
         `<div style="text-align:center;padding:20px;font-family:var(--mono);font-size:12px;color:var(--red)">⚠ ${escHtml(e.message)}</div>`;
@@ -905,17 +911,24 @@ async function sendMessage() {
   _lastOptimisticMsg = { text, ts: Date.now(), el: _optimisticEl };
   scrollToBottomAndClearIndicator();
   showTyping(900);
+  const _sentTo = currentCustomerId;
 
   try {
     const res = await apiFetch('/chat/send', {
       method: 'POST',
-      body: JSON.stringify({ customer_id: currentCustomerId, text }),
+      body: JSON.stringify({ customer_id: _sentTo, text }),
     });
     if (res && res.whatsapp_result && res.whatsapp_result.error) {
       showToast('⚠ Saved but WhatsApp delivery may have failed', true);
     }
   } catch (e) {
     showToast('Send failed: ' + e.message, true);
+    // A message id means the realtime echo arrived, so the server did save it.
+    if (!_optimisticEl?.dataset.msgId) {
+      _optimisticEl?.remove();
+      _lastOptimisticMsg = null;
+      if (currentCustomerId === _sentTo && !input.value) { input.value = text; autoResize(input); }
+    }
   } finally {
     if (sendBtn) sendBtn.disabled = false;
     if (input) input.focus();
@@ -1302,17 +1315,18 @@ async function clearReadChats() {
   }
   if (!confirm(`Clear ${readConvos.length} read conversation${readConvos.length !== 1 ? 's' : ''}? Messages will be removed from the inbox.`)) return;
 
-  let cleared = 0;
+  const done = new Set();
   for (const c of readConvos) {
     try {
       await apiFetch(`/chat/conversations/${c.customer_id}`, { method: 'DELETE' });
-      cleared++;
+      done.add(c.customer_id);
     } catch (_) {}
   }
 
-  allConversations = allConversations.filter(c => (c.unread_count || 0) > 0);
+  const cleared = done.size, failed = readConvos.length - cleared;
+  allConversations = allConversations.filter(c => !done.has(c.customer_id));
   renderContacts(allConversations);
-  showToast(`🗑 Cleared ${cleared} read conversation${cleared !== 1 ? 's' : ''}`);
+  showToast(`🗑 Cleared ${cleared} read conversation${cleared !== 1 ? 's' : ''}` + (failed ? `. ${failed} could not be cleared.` : ''), failed > 0);
 
   // If the open chat was one of the cleared ones, close it
   const openStillExists = allConversations.some(c => c.customer_id === currentCustomerId);
@@ -1338,25 +1352,28 @@ This removes all message history from the inbox. Customer and order records are 
 
 This cannot be undone.`)) return;
 
-  let cleared = 0;
+  const done = new Set();
   for (const c of allConversations) {
     try {
       await apiFetch(`/chat/conversations/${c.customer_id}`, { method: 'DELETE' });
-      cleared++;
+      done.add(c.customer_id);
     } catch (_) {}
   }
 
-  allConversations = [];
-  renderContacts([]);
-  currentCustomerId = null;
-  currentPhone      = null;
+  const cleared = done.size;
+  allConversations = allConversations.filter(c => !done.has(c.customer_id));
+  const failed = allConversations.length;
+  renderContacts(allConversations);
+  if (!allConversations.some(c => c.customer_id === currentCustomerId)) {
+    currentCustomerId = null;
+    currentPhone      = null;
+    const noSel = document.getElementById('no-selection');
+    const ac    = document.getElementById('active-chat');
+    if (noSel) noSel.style.display = 'flex';
+    if (ac)    ac.style.display    = 'none';
+  }
 
-  const noSel = document.getElementById('no-selection');
-  const ac    = document.getElementById('active-chat');
-  if (noSel) noSel.style.display = 'flex';
-  if (ac)    ac.style.display    = 'none';
-
-  showToast(`🗑 Cleared ${cleared} conversation${cleared !== 1 ? 's' : ''}`);
+  showToast(`🗑 Cleared ${cleared} conversation${cleared !== 1 ? 's' : ''}` + (failed ? `. ${failed} could not be cleared.` : ''), failed > 0);
 }
 
 
@@ -1611,7 +1628,7 @@ async function _qaSend(text, successMsg) {
     });
 
     // Reload messages to show what was sent
-    await loadMessages(currentCustomerId, false);
+    await loadMessages(currentCustomerId, true);
     showToast(successMsg || 'Sent ✓');
   } catch (e) {
     showToast('⚠ Send failed: ' + e.message, true);

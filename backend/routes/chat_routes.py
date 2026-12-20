@@ -815,10 +815,14 @@ async def paypal_webhook(request: Request):
             paid_amount   = float(amount_obj.get("value", 0))
             paid_currency = str(amount_obj.get("currency_code", "") or "").upper()
 
-            order = crud.get_order_by_paypal_id(paypal_order_id)
-            if not order:
-                custom_id = resource.get("custom_id", "")
-                if custom_id and custom_id.isdigit(): order = get_order(int(custom_id))
+            try:
+                order = crud.get_order_by_paypal_id(paypal_order_id)
+                if not order:
+                    custom_id = resource.get("custom_id", "")
+                    if custom_id and custom_id.isdigit(): order = get_order(int(custom_id))
+            except Exception as exc:
+                log.error("paypal_webhook: order lookup failed: %s", type(exc).__name__)
+                raise HTTPException(503, "Temporary error - please retry")
             if not order: return {"status": "error", "detail": "Order not found"}
 
             order_id = order["id"]
@@ -839,13 +843,13 @@ async def paypal_webhook(request: Request):
             from services.payment_service import CurrencyLookupError
             try:
                 _expected_cur = order_currency_code(order)
+                _charge = paypal_charge_for(order)          # reads the business currency too
             except CurrencyLookupError:
                 raise HTTPException(503, "Temporary error - please retry")      # never guess the currency
             if paid_currency != _expected_cur:
                 log.error("paypal_webhook: currency mismatch order=%s expected=%s got=%s",
                           order_id, _expected_cur, paid_currency)
                 return {"status": "error", "detail": f"Unexpected currency: {paid_currency}"}
-            _charge = paypal_charge_for(order)
             if _charge is not None and (_charge[2] <= 0 or not paypal_amount_matches(paid_amount, _charge[2])):
                 raise HTTPException(400, f"Amount mismatch: expected {_charge[0]} {_charge[2]}, received {paid_currency} {paid_amount:.2f}")
 
@@ -854,7 +858,16 @@ async def paypal_webhook(request: Request):
             _ev_claimed = False
             if _event_id:
                 from crud.notification_ledger import claim as _claim_once
-                if not _claim_once(biz_id, "paypal_event", _event_id, table_only=True):
+                try:
+                    _won = _claim_once(biz_id, "paypal_event", _event_id, table_only=True)
+                except Exception as exc:
+                    # The insert may have landed with its reply lost: give it back so the retry
+                    # is not dropped as a duplicate.
+                    log.error("paypal_webhook: event claim failed: %s", type(exc).__name__)
+                    from crud.notification_ledger import release as _release_once
+                    _release_once(biz_id, "paypal_event", _event_id)
+                    raise HTTPException(503, "Temporary error - please retry")
+                if not _won:
                     return {"status": "ok", "detail": "duplicate_event"}
                 _ev_claimed = True
 
@@ -872,7 +885,14 @@ async def paypal_webhook(request: Request):
                     _release_once(biz_id, "paypal_event", _event_id)
                 raise HTTPException(503, "Temporary error - please retry")
             if not _claimed:
-                _now_order = get_order(order_id) or order
+                try:
+                    _now_order = get_order(order_id) or order
+                except Exception as exc:
+                    log.error("paypal_webhook: order re-read failed: %s", type(exc).__name__)
+                    if _ev_claimed:
+                        from crud.notification_ledger import release as _release_once
+                        _release_once(biz_id, "paypal_event", _event_id)
+                    raise HTTPException(503, "Temporary error - please retry")
                 if crud.payment_blocked(_now_order):
                     crud.alert_owner_payment_on_closed_order(_now_order, "paypal_webhook")
                     return {"status": "ok", "detail": "order_closed_manual_review"}
@@ -982,9 +1002,9 @@ async def paypal_webhook(request: Request):
             # so PayPal's redelivery can finish the job instead of being dropped as a duplicate.
             if _event_id:
                 from crud.notification_ledger import claim as _claim_once
+                _ev_claimed = True      # set first: a claim whose reply was lost is released below too
                 if not _claim_once(biz_id, "paypal_event", _event_id, table_only=True):
                     return {"status": "ok", "detail": "duplicate_event"}
-                _ev_claimed = True
             if crud.update_order_payment(order_id, biz_id, {"payment_status": "refunded"}) is None:
                 # update_order_payment logs and returns None on a database error: that is a FAILURE here
                 # (release the event claim and answer 503 so PayPal redelivers), never a success.

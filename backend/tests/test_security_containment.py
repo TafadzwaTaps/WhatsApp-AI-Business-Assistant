@@ -19,6 +19,7 @@ import crud.security_events as store
 import services.restrictions as restrictions
 import services.security_events as events
 from test_security_cases import _DB
+from _routes_util import iter_routes
 
 STATIC = pathlib.Path(__file__).resolve().parents[2] / "static"
 HERE = pathlib.Path(__file__).resolve().parent
@@ -200,7 +201,7 @@ def test_payment_and_whatsapp_webhooks_and_health_are_never_blocked(app_client, 
 
 def test_the_exempt_paths_are_real_routes():
     from main import app
-    paths = {getattr(r, "path", "") for r in app.routes}
+    paths = {getattr(r, "path", "") for r in iter_routes(app.routes)}
     assert restrictions.EXEMPT_PATHS <= paths, restrictions.EXEMPT_PATHS - paths
 
 
@@ -492,7 +493,7 @@ def test_a_blocked_address_can_still_load_the_sign_in_page(app_client, db, path)
 
 def test_the_open_paths_are_real_routes():
     from main import app
-    paths = {getattr(r, "path", "") for r in app.routes}
+    paths = {getattr(r, "path", "") for r in iter_routes(app.routes)}
     assert (restrictions.PAGE_PATHS | restrictions.SIGN_IN_PATHS) <= paths
 
 

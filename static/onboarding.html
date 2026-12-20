@@ -150,12 +150,12 @@ select option{background:var(--surface2);}
     <h2 class="step-title">Your Business</h2>
     <p class="step-sub">Tell us about your business. This is what customers will see.</p>
     <div class="form-group">
-      <label>Business Name *</label>
+      <label for="f-biz-name">Business Name *</label>
       <input id="f-biz-name" type="text" placeholder="e.g. Flavoury Foods"/>
       <div class="ferr" id="e-biz-name"></div>
     </div>
     <div class="form-group">
-      <label>Category</label>
+      <label for="f-category">Category</label>
       <select id="f-category">
         <option value="">Select a category…</option>
         <option>Food & Beverage</option><option>Restaurant</option>
@@ -166,7 +166,7 @@ select option{background:var(--surface2);}
       </select>
     </div>
     <div class="form-group">
-      <label>Short Tagline</label>
+      <label for="f-tagline">Short Tagline</label>
       <input id="f-tagline" type="text" placeholder="e.g. Fresh food delivered fast"/>
       <div class="hint">Shown to customers on your public store page</div>
     </div>
@@ -181,12 +181,12 @@ select option{background:var(--surface2);}
     <h2 class="step-title">Contact & Payments</h2>
     <p class="step-sub">How should customers reach you, and how will they pay?</p>
     <div class="form-group">
-      <label>Your WhatsApp Number</label>
+      <label for="f-phone">Your WhatsApp Number</label>
       <input id="f-phone" type="text" placeholder="+44 7700 900123"/>
       <div class="hint">Customers will message this number to order</div>
     </div>
     <div class="form-group">
-      <label>Currency</label>
+      <label for="f-currency">Currency</label>
       <select id="f-currency">
         <option value="USD" selected>USD ($)</option>
         <option value="ZWL">ZWL (ZWL$)</option>
@@ -205,23 +205,23 @@ select option{background:var(--surface2);}
          Poland-based business isn't nudged toward EcoCash, and a
          Zimbabwe-based one isn't nudged toward BLIK. -->
     <div class="form-group">
-      <label>EcoCash Number (optional — Zimbabwe)</label>
+      <label for="f-ecocash">EcoCash Number (optional — Zimbabwe)</label>
       <input id="f-ecocash" type="text" placeholder="+44 7700 900123"/>
     </div>
     <div class="form-group">
-      <label>EcoCash Account Name (optional)</label>
+      <label for="f-ecocash-name">EcoCash Account Name (optional)</label>
       <input id="f-ecocash-name" type="text" placeholder="Name on EcoCash account"/>
     </div>
     <div class="form-group">
-      <label>Bank Transfer Details (optional — e.g. Poland/EU)</label>
+      <label for="f-banktransfer">Bank Transfer Details (optional — e.g. Poland/EU)</label>
       <textarea id="f-banktransfer" rows="3" placeholder="Account name: Your Business&#10;IBAN: PL00 0000 0000 0000 0000 0000 0000&#10;Bank: mBank"></textarea>
     </div>
     <div class="form-group">
-      <label>BLIK Number (optional — Poland)</label>
+      <label for="f-blik">BLIK Number (optional — Poland)</label>
       <input id="f-blik" type="tel" placeholder="+48 500 000 000"/>
     </div>
     <div class="form-group">
-      <label>PayPal Email (optional)</label>
+      <label for="f-paypal">PayPal Email (optional)</label>
       <input id="f-paypal" type="email" placeholder="payments@example.com"/>
     </div>
     <div class="btn-row">
@@ -241,7 +241,7 @@ select option{background:var(--surface2);}
       no Meta developer account needed. You can connect your own number later.
     </div>
     <div class="form-group">
-      <label>Connection Type</label>
+      <label for="f-connection">Connection Type</label>
       <select id="f-connection">
         <option value="shared" selected>Use WaziBot Shared Number (instant)</option>
         <option value="dedicated">Connect My Own WhatsApp Number</option>
@@ -252,11 +252,11 @@ select option{background:var(--surface2);}
         <span id="ob-bizapp-warning">A number already used in WhatsApp or the WhatsApp Business app must be deleted from the app before it can be connected to the Cloud API, and you can then no longer use it in the app. Save anything you need first. WaziBot does not yet support using both on one number, so use a different number if you want to keep the app.</span>
       </div>
       <div class="form-group">
-        <label>Meta Phone Number ID</label>
+        <label for="f-phone-id">Meta Phone Number ID</label>
         <input id="f-phone-id" type="text" placeholder="From Meta Developer Portal" aria-describedby="ob-bizapp-warning"/>
       </div>
       <div class="form-group">
-        <label>Meta Access Token</label>
+        <label for="f-token">Meta Access Token</label>
         <input id="f-token" type="password" placeholder="EAAxxxxxxx…"/>
       </div>
       <div class="ferr" id="e-wa" role="alert"></div>
@@ -274,7 +274,7 @@ select option{background:var(--surface2);}
     <h2 class="step-title">AI Personality</h2>
     <p class="step-sub">Customise how your AI assistant talks to customers.</p>
     <div class="form-group">
-      <label>AI Role</label>
+      <label for="f-ai-role">AI Role</label>
       <select id="f-ai-role">
         <option value="general" selected>General Assistant</option>
         <option value="restaurant">Restaurant Bot</option>
@@ -284,13 +284,13 @@ select option{background:var(--surface2);}
       </select>
     </div>
     <div class="form-group">
-      <label>Custom Welcome Message (optional)</label>
+      <label for="f-welcome">Custom Welcome Message (optional)</label>
       <textarea id="f-welcome" rows="3"
         placeholder="Hi! Welcome to [Business Name]. How can I help you today?"></textarea>
       <div class="hint">Leave blank for the default greeting</div>
     </div>
     <div class="form-group">
-      <label>Business Hours (optional)</label>
+      <label for="f-hours">Business Hours (optional)</label>
       <input id="f-hours" type="text" placeholder="Mon–Fri 8am–6pm, Sat 9am–2pm"/>
     </div>
     <div class="btn-row">
@@ -305,17 +305,17 @@ select option{background:var(--surface2);}
     <h2 class="step-title">Add a Product</h2>
     <p class="step-sub">Add at least one product so customers can order right away. You can add more later.</p>
     <div class="form-group">
-      <label>Product Name *</label>
+      <label for="f-prod-name">Product Name *</label>
       <input id="f-prod-name" type="text" placeholder="e.g. Sadza & Stew"/>
       <div class="ferr" id="e-prod-name"></div>
     </div>
     <div class="form-group">
-      <label>Price *</label>
+      <label for="f-prod-price">Price *</label>
       <input id="f-prod-price" type="number" min="0" step="0.01" placeholder="e.g. 5.00"/>
       <div class="ferr" id="e-prod-price"></div>
     </div>
     <div class="form-group">
-      <label>Description (optional)</label>
+      <label for="f-prod-desc">Description (optional)</label>
       <textarea id="f-prod-desc" rows="2" placeholder="Brief description…"></textarea>
     </div>
     <div class="btn-row">
@@ -441,6 +441,7 @@ async function launch() {
   btn.disabled = true;
   btn.textContent = 'Launching…';
   document.getElementById('loading').classList.add('show');
+  notSaved = [];   // non-fatal saves that failed, listed on the success screen
 
   try {
     const connType = val('f-connection');
@@ -466,7 +467,7 @@ async function launch() {
 
     // Save AI config
     if (val('f-welcome') || val('f-hours') || val('f-ai-role')) {
-      await safeFetch('/me', {
+      const saved = await safeFetch('/me', {
         method: 'PATCH', headers,
         body: JSON.stringify({
           welcome_message: val('f-welcome') || undefined,
@@ -481,6 +482,7 @@ async function launch() {
           tagline:         val('f-tagline')  || undefined,
         }),
       });
+      if (!saved) notSaved.push('Business details, AI and payment settings (Settings)');
     }
 
     // Bank Transfer / BLIK — separate dedicated endpoints (not part of the
@@ -490,23 +492,25 @@ async function launch() {
     // NOT nested inside the block above so they save regardless of whether
     // the AI-config fields (welcome/hours/role) were left blank.
     if (val('f-banktransfer')) {
-      await safeFetch('/me/payment-settings/banktransfer', {
+      const saved = await safeFetch('/me/payment-settings/banktransfer', {
         method: 'POST', headers,
         body: JSON.stringify({ bank_transfer_details: val('f-banktransfer') }),
       });
+      if (!saved) notSaved.push('Bank transfer details (Settings)');
     }
     if (val('f-blik')) {
-      await safeFetch('/me/payment-settings/blik', {
+      const saved = await safeFetch('/me/payment-settings/blik', {
         method: 'POST', headers,
         body: JSON.stringify({ blik_number: val('f-blik') }),
       });
+      if (!saved) notSaved.push('BLIK number (Settings)');
     }
 
     // Add first product
     const prodName = val('f-prod-name');
     const prodPrice = parseFloat(val('f-prod-price')) || 0;
     if (prodName) {
-      await safeFetch('/products', {
+      const saved = await safeFetch('/products', {
         method: 'POST', headers,
         body: JSON.stringify({
           name:        prodName,
@@ -514,6 +518,7 @@ async function launch() {
           description: val('f-prod-desc') || '',
         }),
       });
+      if (!saved) notSaved.push('Your first product (Products)');
     }
 
     // Mark onboarding complete
@@ -531,6 +536,7 @@ async function launch() {
 }
 
 let waResult = 'shared';   // shared | ok | unverified | later
+let notSaved = [];
 
 async function saveOwnNumber(headers) {
   const res = await fetch(API + '/me', {
@@ -552,10 +558,11 @@ async function checkOwnNumber(headers) {
   } catch (_) { return 'unverified'; }
 }
 
+// Non-blocking: reports failure (HTTP or network) instead of throwing.
 async function safeFetch(path, opts) {
   try {
-    await fetch(API + path, opts);
-  } catch (_) { /* non-blocking */ }
+    return (await fetch(API + path, opts)).ok;
+  } catch (_) { return false; }
 }
 
 function showSuccess() {
@@ -570,6 +577,10 @@ function showSuccess() {
     document.getElementById('success-title').textContent = 'Setup saved';
     document.getElementById('success-text').textContent =
       'Your store is set up. Finish connecting WhatsApp in Settings before customers can message your own number.';
+  } else if (notSaved.length) {
+    document.getElementById('success-title').textContent = 'Setup saved';
+    document.getElementById('success-text').textContent =
+      'Your account is set up, but some details were not saved. Add them from your dashboard.';
   }
   document.getElementById('creds-box').innerHTML = `
     <div class="label">Business</div>
@@ -577,7 +588,9 @@ function showSuccess() {
     <div class="label">WhatsApp</div>
     <div class="val">${waLabel}</div>
     <div class="label">First Product</div>
-    <div class="val">${esc(val('f-prod-name'))} — $${parseFloat(val('f-prod-price')||0).toFixed(2)}</div>`;
+    <div class="val">${esc(val('f-prod-name'))} — $${parseFloat(val('f-prod-price')||0).toFixed(2)}</div>
+    ${notSaved.length ? `<div class="label">Not saved: add these in Settings / Products</div>
+    <div class="val" style="color:var(--amber);">${notSaved.join('<br/>')}</div>` : ''}`;
   document.getElementById('progress').style.width = '100%';
   document.getElementById('nav-step').textContent = 'Setup Complete!';
   document.querySelectorAll('.step').forEach(s => s.classList.remove('active'));
