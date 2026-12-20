@@ -6,13 +6,14 @@ routes/wa_compliance_routes.py: owner API for WhatsApp marketing consent and the
   GET  /me/whatsapp/templates            list registered templates and the allowed purposes
   POST /me/whatsapp/templates            register the metadata of a template that already exists in Meta
   POST /me/whatsapp/templates/{id}/status  mark it approved / disabled after checking Meta
+  POST /me/whatsapp/templates/check      check a draft against common rules (nothing is stored or logged)
 
 Everything is tenant-scoped by the business id in the token. Writes are refused for support (view-as) sessions.
 WaziBot never creates or submits templates: they are created and approved in Meta's own tools.
 """
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import Annotated, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -44,6 +45,25 @@ class TemplateRegister(BaseModel):
 
 class TemplateStatus(BaseModel):
     status: str = Field(..., pattern="^(pending|approved|rejected|paused|disabled)$")
+
+
+# Hard caps sit above Meta's limits, so the checker can still report "too long" and anything larger is refused.
+class DraftButton(BaseModel):
+    type: Literal["quick_reply", "url", "phone", "copy_code"]
+    text: str = Field(..., max_length=200)
+    url: Optional[str] = Field(None, max_length=4096)
+
+
+class TemplateDraft(BaseModel):
+    category: Literal["utility", "marketing", "authentication"]
+    body: str = Field(..., max_length=4096)
+    name: Optional[str] = Field(None, max_length=1024)
+    language: Optional[str] = Field(None, max_length=20)
+    header: Optional[str] = Field(None, max_length=500)
+    header_sample: Optional[str] = Field(None, max_length=1024)
+    footer: Optional[str] = Field(None, max_length=500)
+    buttons: List[DraftButton] = Field(default_factory=list, max_length=20)
+    samples: List[Annotated[str, Field(max_length=1024)]] = Field(default_factory=list, max_length=50)
 
 
 @router.get("/me/whatsapp/consent")
@@ -109,6 +129,13 @@ def templates_register(body: TemplateRegister, request: Request, user=Depends(re
         log.warning("template register failed biz=%s: %s", bid, type(exc).__name__)
         raise HTTPException(503, "Template registry is not enabled yet for this service.")
     return {"ok": True, "template": row, "note": "Registered as pending. Mark it approved only after Meta has approved it."}
+
+
+@router.post("/me/whatsapp/templates/check")
+def templates_check(body: TemplateDraft, request: Request, user=Depends(require_business)):
+    from services import wa_template_checker
+    rate_limit("wa_template_check", request, 60, 3600, key_suffix=str(user["business_id"]))
+    return wa_template_checker.check_template(**body.model_dump())      # template text is never logged
 
 
 @router.post("/me/whatsapp/templates/{template_id}/status")
