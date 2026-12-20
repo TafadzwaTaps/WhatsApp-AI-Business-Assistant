@@ -96,3 +96,12 @@ def test_checker_behaviour():
     r = subprocess.run(["node", "-"], input=script, capture_output=True, text=True,
                        encoding="utf-8", timeout=60)
     assert r.returncode == 0, r.stderr or r.stdout
+
+
+def test_meta_panels_have_their_own_settings_tab_not_payments():
+    html = _read("dashboard.html")
+    meta = html.split('id="stab-meta"', 1)[1].split('id="stab-delivery"', 1)[0]
+    payments = html.split('id="stab-payments"', 1)[1].split('id="stab-meta"', 1)[0]
+    assert 'data-tab="meta"' in html
+    for marker in ('id="set-wa-phone-id"', 'id="wa-bizapp-warning"', 'id="wa-template-checker"'):
+        assert marker in meta and marker not in payments and html.count(marker) == 1
