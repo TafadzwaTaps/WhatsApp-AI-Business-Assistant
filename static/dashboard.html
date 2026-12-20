@@ -2049,6 +2049,7 @@
       <button class="stab active" data-tab="profile"   onclick="switchSettingsTab('profile',this)"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-user"/></svg> Profile</button>
       <button class="stab"         data-tab="my-profile" onclick="switchSettingsTab('my-profile',this);loadUserProfile()"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-user"/></svg> My Profile</button>
       <button class="stab"         data-tab="payments"  onclick="switchSettingsTab('payments',this)"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-card"/></svg> Payments</button>
+      <button class="stab"         data-tab="meta"      onclick="switchSettingsTab('meta',this)"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-phone"/></svg> Meta Connections</button>
       <button class="stab"         data-tab="delivery"  onclick="switchSettingsTab('delivery',this)"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-truck"/></svg> Delivery</button>
       <button class="stab"         data-tab="ai"        onclick="switchSettingsTab('ai',this)"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-bot"/></svg> AI</button>
       <button class="stab"         data-tab="store"     onclick="switchSettingsTab('store',this)"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-building"/></svg> Store</button>
@@ -3010,46 +3011,6 @@
         </div>
 
         <div class="panel">
-          <div class="panel-header"><div class="panel-title"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-phone"/></svg> WhatsApp Connection</div></div>
-          <div class="panel-body">
-            <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;">
-              <span style="font-size:12px;font-family:var(--mono);color:var(--text-dim);">Status:</span>
-              <span id="wa-connection-status" style="font-size:12px;font-family:var(--mono);font-weight:700;">—</span>
-            </div>
-            <div class="form-group">
-              <label for="set-wa-phone-id">WhatsApp Phone Number ID</label>
-              <input type="text" id="set-wa-phone-id" placeholder="From Meta Developer Portal"/>
-            </div>
-            <div class="form-group">
-              <label for="set-wa-token">WhatsApp Access Token</label>
-              <input type="password" id="set-wa-token" placeholder="EAAxxxxxxx… (leave blank to keep the saved one)"/>
-              <div style="margin-top:6px;font-size:11px;color:var(--text-dim);font-family:var(--mono);line-height:1.6;">
-                This is the permanent <strong>Access Token</strong> from your Meta app (starts with
-                <code>EAA…</code>) — <strong>not</strong> the <code>VERIFY_TOKEN</code> used for the
-                webhook handshake. Get it from Meta's WhatsApp → API Setup page.
-              </div>
-            </div>
-            <div style="display:flex;gap:10px;flex-wrap:wrap;">
-              <button class="btn btn-primary" onclick="saveWhatsAppConnection()">Save Connection</button>
-              <button class="btn btn-ghost" onclick="testWhatsAppConnection()">Test Connection</button>
-            </div>
-            <div id="wa-connection-result" style="margin-top:10px;font-size:12px;font-family:var(--mono);"></div>
-          </div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-header"><div class="panel-title">Before You Connect</div></div>
-          <div class="panel-body" style="font-size:12px;font-family:var(--mono);color:var(--text-dim);line-height:1.7;">
-            <div style="font-weight:700;color:var(--text);">24-hour window</div>
-            <p id="wa-window-guidance" style="margin:4px 0 14px;">You can reply freely for 24 hours after a customer's last message. After that, WhatsApp only allows a message template that Meta has approved.</p>
-            <div style="font-weight:700;color:var(--amber);">WhatsApp Business app</div>
-            <p id="wa-bizapp-warning" style="margin:4px 0 14px;">A number already used in WhatsApp or the WhatsApp Business app must be deleted from the app before it can be connected to the Cloud API, and you can then no longer use it in the app. Save anything you need first. WaziBot does not yet support using both on one number, so use a different number if you want to keep the app.</p>
-            <div style="font-weight:700;color:var(--text);">Message templates</div>
-            <p id="wa-template-guidance" style="margin:4px 0 0;">Templates are created and reviewed in Meta's WhatsApp Manager. WaziBot can check a draft for common problems. Only Meta decides whether it is approved.</p>
-          </div>
-        </div>
-
-        <div class="panel">
           <div class="panel-header"><div class="panel-title"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-wallet"/></svg> Cash &amp; Currency</div></div>
           <div class="panel-body">
             <div class="form-row">
@@ -3126,7 +3087,53 @@
           </div>
         </div>
 
-        <div class="panel" id="wa-template-checker" style="grid-column:1/-1;min-width:0;">
+      </div>
+    </div>
+
+    <!-- ── META CONNECTIONS TAB ───────────────────────────── -->
+    <div class="stab-content" id="stab-meta">
+      <div class="panels">
+        <div class="panel-header"><div class="panel-title"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-phone"/></svg> WhatsApp Connection</div></div>
+          <div class="panel-body">
+            <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;">
+              <span style="font-size:12px;font-family:var(--mono);color:var(--text-dim);">Status:</span>
+              <span id="wa-connection-status" style="font-size:12px;font-family:var(--mono);font-weight:700;">—</span>
+            </div>
+            <div class="form-group">
+              <label for="set-wa-phone-id">WhatsApp Phone Number ID</label>
+              <input type="text" id="set-wa-phone-id" placeholder="From Meta Developer Portal"/>
+            </div>
+            <div class="form-group">
+              <label for="set-wa-token">WhatsApp Access Token</label>
+              <input type="password" id="set-wa-token" placeholder="EAAxxxxxxx… (leave blank to keep the saved one)"/>
+              <div style="margin-top:6px;font-size:11px;color:var(--text-dim);font-family:var(--mono);line-height:1.6;">
+                This is the permanent <strong>Access Token</strong> from your Meta app (starts with
+                <code>EAA…</code>) — <strong>not</strong> the <code>VERIFY_TOKEN</code> used for the
+                webhook handshake. Get it from Meta's WhatsApp → API Setup page.
+              </div>
+            </div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+              <button class="btn btn-primary" onclick="saveWhatsAppConnection()">Save Connection</button>
+              <button class="btn btn-ghost" onclick="testWhatsAppConnection()">Test Connection</button>
+            </div>
+            <div id="wa-connection-result" style="margin-top:10px;font-size:12px;font-family:var(--mono);"></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header"><div class="panel-title">Before You Connect</div></div>
+          <div class="panel-body" style="font-size:12px;font-family:var(--mono);color:var(--text-dim);line-height:1.7;">
+            <div style="font-weight:700;color:var(--text);">24-hour window</div>
+            <p id="wa-window-guidance" style="margin:4px 0 14px;">You can reply freely for 24 hours after a customer's last message. After that, WhatsApp only allows a message template that Meta has approved.</p>
+            <div style="font-weight:700;color:var(--amber);">WhatsApp Business app</div>
+            <p id="wa-bizapp-warning" style="margin:4px 0 14px;">A number already used in WhatsApp or the WhatsApp Business app must be deleted from the app before it can be connected to the Cloud API, and you can then no longer use it in the app. Save anything you need first. WaziBot does not yet support using both on one number, so use a different number if you want to keep the app.</p>
+            <div style="font-weight:700;color:var(--text);">Message templates</div>
+            <p id="wa-template-guidance" style="margin:4px 0 0;">Templates are created and reviewed in Meta's WhatsApp Manager. WaziBot can check a draft for common problems. Only Meta decides whether it is approved.</p>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel" id="wa-template-checker" style="grid-column:1/-1;min-width:0;">
           <div class="panel-header"><div class="panel-title">WhatsApp message template checker</div></div>
           <div class="panel-body">
             <p id="tplc-disclaimer" style="font-size:12px;font-family:var(--mono);color:var(--text-dim);line-height:1.6;margin-bottom:14px;">This checks common rules only. It cannot promise approval; Meta decides.</p>
