@@ -668,6 +668,7 @@ async function apiFetch(path, opts={}, _retried=false) {
       console.error('[apiFetch] 401 after refresh — session expired', path);
       const statusEl = document.getElementById('api-status-text');
       if (statusEl) statusEl.textContent = 'Session expired — logging out…';
+      if (opts._requireSuccess) throw new Error('Your session has expired. Please sign in again.');
       return null;
     }
     if (res.status === 403) {
@@ -679,6 +680,8 @@ async function apiFetch(path, opts={}, _retried=false) {
       const detail = body403.detail || body403;
       if (detail && (detail.error === 'plan_required' || (typeof detail === 'string' && detail.includes('plan_required')))) {
         showPlanUpgradeModal(detail);
+        // Writes that report success must not treat a blocked call as done (null also means 204).
+        if (opts._requireSuccess) throw new Error(detail.message || 'This feature requires a higher plan.');
         return null;  // caller receives null — same as auth failure, no logout
       }
       // Not a plan error — throw normally so caller handles it
@@ -1730,12 +1733,15 @@ async function loadCohortsChurn() {
 function openModal() { document.getElementById('add-business-modal').classList.add('open'); }
 function closeModal() { document.getElementById('add-business-modal').classList.remove('open'); }
 
+let _creatingBusiness = false;
 async function createBusiness() {
+  if (_creatingBusiness) return;
   const name     = document.getElementById('b-name').value.trim();
   const username = document.getElementById('b-username').value.trim();
   const password = document.getElementById('b-password').value.trim();
   const category = document.getElementById('b-category')?.value || '';
   if (!name||!username||!password) { toast('Name, username and password required',true); return; }
+  _creatingBusiness = true;
   try {
     await apiFetch(ROUTES.register, {
       method: 'POST',
@@ -1752,6 +1758,7 @@ async function createBusiness() {
     ['b-name','b-username','b-password'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
     loadAdminData();
   } catch(e) { toast('Failed: '+e.message, true); }
+  finally { _creatingBusiness = false; }
 }
 
 async function toggleBiz(id, active) {
@@ -2268,7 +2275,9 @@ async function _deleteProductConfirmed(id) {
 // UI/UX audit: no "Duplicate" action existed — useful for near-identical
 // products (size/flavor variants). Reuses the same create endpoint addProduct()
 // already uses, just pre-filled from the existing product.
+const _duplicating = new Set();
 async function duplicateProduct(id) {
+  if (_duplicating.has(id)) return;
   const p = _allProducts.find(x => x.id === id);
   if (!p) { toast('Product not found', true); return; }
   const payload = {
@@ -2280,11 +2289,13 @@ async function duplicateProduct(id) {
   if (p.description) payload.description = p.description;
   if (p.category)    payload.category    = p.category;
   if (p.image_url)   payload.image_url   = p.image_url;
+  _duplicating.add(id);
   try {
     await apiFetch(ROUTES.products, { method: 'POST', body: JSON.stringify(payload) });
     toast(`✅ Duplicated "${p.name}"`);
     loadProducts();
   } catch (e) { toast('Failed to duplicate: ' + e.message, true); }
+  finally { _duplicating.delete(id); }
 }
 
 // ── CONVERSATIONS ─────────────────────────────────────────
@@ -2572,15 +2583,21 @@ async function sendFromDashboard() {
   btn.disabled = true;
   input.value  = '';
   autoResizeDashboard(input);
+  // Put the draft back after a failure, but never into another chat or over newer typing.
+  const restore = () => {
+    if (win.dataset.activePhone !== phone || input.value) return;
+    input.value = text;
+    autoResizeDashboard(input);
+  };
 
   try {
     const crmList = await apiFetch('/chat/customers');
     const customers = Array.isArray(crmList) ? crmList : [];
     const customer  = customers.find(cu => cu.phone === phone);
-    if (!customer) { toast('Customer not found — have they messaged you first?', true); return; }
+    if (!customer) { restore(); toast('Customer not found — have they messaged you first?', true); return; }
 
     const sendRes = await apiFetch('/chat/send', {
-      method: 'POST',
+      method: 'POST', _requireSuccess: true,
       body: JSON.stringify({ customer_id: customer.id, text }),
     });
 
@@ -2594,7 +2611,7 @@ async function sendFromDashboard() {
     await loadChatMessages(phone);
   } catch(e) {
     toast('Send failed: ' + e.message, true);
-    if (input) input.value = text;
+    restore();
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -4860,8 +4877,17 @@ async function init(){
   // across the system" — it simply wasn't fetched early/at all).
   if (token) { try { await getCachedMe(); } catch (_) {} }
 
-  if(userRole==='superadmin'){loadAdminData();}
-  else{loadOrders();loadProducts();loadConversations();loadCustomerStats();try{loadNeedsAttention();}catch(_){}}
+  // Open the home section (no section is active in the markup). A deep link or an early
+  // click may already have opened one; showSection() runs that section's own loaders.
+  const _openHome = !document.querySelector('.section.active');
+  const _homeBtn = document.querySelector('#sidebar-nav .nav-item');
+  if(userRole==='superadmin'){
+    if (_openHome) showSection('admin-overview', _homeBtn); else loadAdminData();
+  } else {
+    loadOrders();loadProducts();loadConversations();
+    if (_openHome) showSection('overview', _homeBtn);
+    else { loadCustomerStats(); try{loadNeedsAttention();}catch(_){} }
+  }
   // H4: redirect to Stripe checkout if user just signed up from pricing page
   checkPendingCheckout();
   // Sprint 8: single consolidated post-auth init (replaces scattered DOM listeners)
@@ -5561,6 +5587,7 @@ let _bkFilters = { status: 'all', payment: 'all', search: '', dateFrom: '', date
 async function loadBookings() {
   const wrap = document.getElementById('bookings-content');
   if (!wrap) return;
+  _bookingsNotice(wrap, '');
   // BUG FIX: this used to do `wrap.innerHTML = '<div class="panel full">…Loading…</div>'`
   // on first load, which replaced the ENTIRE bookings panel structure (stat
   // cards, table, calendar, settings — everything with the ids the render
@@ -5584,7 +5611,7 @@ async function loadBookings() {
       // apiFetch already showed the upgrade modal for a plan_required 403.
       // Show a lightweight in-page explanation too, since the modal can be
       // dismissed and the section would otherwise look blank/broken.
-      wrap.innerHTML = `
+      _bookingsNotice(wrap, `
         <div class="panel full" style="text-align:center;padding:48px 24px;">
           <div style="font-size:40px;margin-bottom:14px;">🗓️</div>
           <h2 style="font-size:20px;font-weight:800;margin-bottom:10px;">Let customers book you online</h2>
@@ -5596,16 +5623,28 @@ async function loadBookings() {
           <a href="/pricing" class="btn btn-purple" style="display:inline-block;text-decoration:none;">
             Upgrade to Growth →
           </a>
-        </div>`;
+        </div>`);
       return;
     }
     _allBookings = data.bookings || [];
     applyBookingFilters();
-    wrap.style.display = '';
     loadBookingSettings();
   } catch (e) {
-    wrap.innerHTML = `<div class="panel full">${_errorBlock('bookings', 'loadBookings')}</div>`;
+    _bookingsNotice(wrap, `<div class="panel full">${_errorBlock('bookings', 'loadBookings')}</div>`);
   }
+}
+
+// Error/upgrade messages sit beside the panel, never replace it, so Retry can render into it.
+function _bookingsNotice(wrap, html) {
+  let box = document.getElementById('bookings-notice');
+  if (!box) {
+    if (!html) return;
+    box = document.createElement('div');
+    box.id = 'bookings-notice';
+    wrap.parentNode.insertBefore(box, wrap);
+  }
+  box.innerHTML = html;
+  wrap.style.display = html ? 'none' : '';
 }
 
 function _renderBookingsSummary(bookings) {
@@ -5863,7 +5902,7 @@ async function exportBookingsCsv() {
 
 async function _bkSetStatus(id, status) {
   try {
-    await apiFetch(`/bookings/${id}/status?status=${status}`, { method: 'PATCH' });
+    await apiFetch(`/bookings/${id}/status?status=${status}`, { method: 'PATCH', _requireSuccess: true });
     toast('Booking updated ✅');
     loadBookings();
   } catch (e) { toast('Failed to update booking: ' + e.message, true); }
@@ -5872,7 +5911,7 @@ async function _bkSetStatus(id, status) {
 async function _bkCancel(id) {
   if (!confirm('Cancel this booking?')) return;
   try {
-    await apiFetch(`/bookings/${id}`, { method: 'DELETE' });
+    await apiFetch(`/bookings/${id}`, { method: 'DELETE', _requireSuccess: true });
     toast('Booking cancelled');
     loadBookings();
   } catch (e) { toast('Failed to cancel booking: ' + e.message, true); }
@@ -5887,7 +5926,9 @@ function closeCreateBookingModal() {
   if (modal) modal.classList.remove('open');
 }
 
+let _creatingBooking = false;
 async function submitCreateBooking() {
+  if (_creatingBooking) return;
   const phone = document.getElementById('bk-new-phone')?.value.trim();
   const name  = document.getElementById('bk-new-name')?.value.trim() || '';
   const date  = document.getElementById('bk-new-date')?.value;
@@ -5898,9 +5939,10 @@ async function submitCreateBooking() {
 
   if (!phone || !date || !time) { toast('Phone, date, and time are required', true); return; }
 
+  _creatingBooking = true;
   try {
     await apiFetch('/bookings', {
-      method: 'POST',
+      method: 'POST', _requireSuccess: true,
       body: JSON.stringify({
         customer_phone: phone, customer_name: name || undefined,
         booking_date: date, start_time: time,
@@ -5914,7 +5956,7 @@ async function submitCreateBooking() {
     // The backend returns 409 with a friendly message when the slot was
     // just taken by someone else — surfaced as-is rather than a generic error.
     toast(e.message || 'Failed to create booking', true);
-  }
+  } finally { _creatingBooking = false; }
 }
 
 // ── Booking Detail / Edit modal ──────────────────────────────────────────
@@ -5976,7 +6018,7 @@ async function submitBookingEdit() {
       || payload.duration_hrs !== (original.duration_hrs ?? 1);
     if (dateOrTimeChanged) {
       await apiFetch(`/bookings/${_bkDetailId}/reschedule`, {
-        method: 'POST',
+        method: 'POST', _requireSuccess: true,
         body: JSON.stringify({
           new_date: payload.booking_date, new_time: payload.start_time, duration_hrs: payload.duration_hrs,
         }),
@@ -5990,11 +6032,11 @@ async function submitBookingEdit() {
     // own docstring), so it's called on its own, only when changed.
     const { booking_date, start_time, duration_hrs, ...rest } = payload;
     await apiFetch(`/bookings/${_bkDetailId}`, {
-      method: 'PATCH',
+      method: 'PATCH', _requireSuccess: true,
       body: JSON.stringify(rest),
     });
     if (newStatus && newStatus !== (original.status || 'pending')) {
-      await apiFetch(`/bookings/${_bkDetailId}/status?status=${encodeURIComponent(newStatus)}`, { method: 'PATCH' });
+      await apiFetch(`/bookings/${_bkDetailId}/status?status=${encodeURIComponent(newStatus)}`, { method: 'PATCH', _requireSuccess: true });
     }
     toast('✅ Booking updated');
     closeBookingDetailModal();
@@ -6008,7 +6050,7 @@ async function _bkCancelFromDetail() {
   if (!_bkDetailId) return;
   if (!confirm('Cancel this booking?')) return;
   try {
-    await apiFetch(`/bookings/${_bkDetailId}`, { method: 'DELETE' });
+    await apiFetch(`/bookings/${_bkDetailId}`, { method: 'DELETE', _requireSuccess: true });
     toast('Booking cancelled');
     closeBookingDetailModal();
     loadBookings();
@@ -6030,7 +6072,7 @@ async function loadBookingSettings() {
 async function saveBookingSettings() {
   try {
     await apiFetch('/me/service-mode', {
-      method: 'PATCH',
+      method: 'PATCH', _requireSuccess: true,
       body: JSON.stringify({
         is_service_business: true,
         default_slot_mins:   parseInt(document.getElementById('bk-set-slot-mins')?.value || '60'),
@@ -6089,12 +6131,16 @@ async function loadReminders() {
   }
 }
 
+const _nudging = new Set();
 async function nudgeOrder(orderId) {
+  if (_nudging.has(orderId)) return;
+  _nudging.add(orderId);
   try {
-    const r = await apiFetch(`/payments/reminders/${orderId}/nudge`, { method: 'POST' });
+    const r = await apiFetch(`/payments/reminders/${orderId}/nudge`, { method: 'POST', _requireSuccess: true });
     toast(r.ok ? '📨 Reminder sent!' : ('Failed: ' + r.error), !r.ok);
     loadReminders();
   } catch (e) { toast(e.message, true); }
+  finally { _nudging.delete(orderId); }
 }
 
 async function previewReminder(orderId) {
@@ -7545,12 +7591,12 @@ async function askDashHelp() {
 const DASH_COMMANDS = [
   { icon: '📊', label: 'Overview',          action: () => showSection('overview') },
   { icon: '🛒', label: 'Orders',            action: () => showSection('orders') },
-  { icon: '📋', label: 'Products',          action: () => showSection('inventory') },
-  { icon: '👤', label: 'Customers',         action: () => showSection('customers') },
-  { icon: '📣', label: 'Campaigns',         action: () => showSection('campaigns') },
+  { icon: '📋', label: 'Products',          action: () => showSection('products') },
+  { icon: '👤', label: 'Customers',         action: () => showSection('crm') },
+  { icon: '📣', label: 'Campaigns',         action: () => showSection('broadcast') },
   { icon: '⚙️', label: 'Settings',          action: () => showSection('settings') },
   { icon: '💬', label: 'Open Inbox',        action: () => window.location.href = '/inbox' },
-  { icon: '⭐', label: 'VIP Customers',     action: () => showSection('customers') },
+  { icon: '⭐', label: 'VIP Customers',     action: () => showSection('crm') },
   { icon: '💳', label: 'Payment Settings',  action: () => showSection('settings') },
   { icon: '🩺', label: 'System Health',     action: () => { showSection('overview'); setTimeout(loadHealthStatus,300); } },
   { icon: '❓', label: 'Help / Ask WaziBot', action: () => { closeDashCmd(); toggleDashHelp(); } },

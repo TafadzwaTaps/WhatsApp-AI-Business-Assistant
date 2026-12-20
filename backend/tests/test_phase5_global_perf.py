@@ -3,6 +3,8 @@ import pathlib
 
 import pytest
 
+from _routes_util import iter_routes
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
@@ -303,7 +305,7 @@ def test_refund_route_still_points_at_refund_handler():
 
 def test_no_route_is_registered_on_a_private_helper():
     import main
-    bad = [r.path for r in main.app.routes
+    bad = [r.path for r in iter_routes(main.app.routes)
            if getattr(getattr(r, "endpoint", None), "__name__", "").startswith("_order_currency")]
     assert bad == []
 

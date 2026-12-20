@@ -300,7 +300,10 @@ def update_me(data: BusinessUpdate, user=Depends(require_business), request: Req
         if existing and existing["id"] != require_business_id(user):
             raise HTTPException(400, "That WhatsApp Phone Number ID is already registered.")
         # A business with its own number no longer uses the shared one (follow-ups and site links read this).
-        safe["use_shared_number"] = False
+        # Not for a support session: it can only re-save the unchanged number (checked above),
+        # and that must not switch how the business sends.
+        if not user.get("impersonated_by"):
+            safe["use_shared_number"] = False
 
     if safe.get("currency_symbol") is not None:
         from crud._helpers import clean_currency_symbol
@@ -944,6 +947,8 @@ class ProductCreate(BaseModel):
     image_url:           Optional[str] = None
     stock:               int           = 0
     low_stock_threshold: int           = 5
+    category:            Optional[str] = None
+    description:         Optional[str] = None
 
 
 @router.post("/products/upload-image")

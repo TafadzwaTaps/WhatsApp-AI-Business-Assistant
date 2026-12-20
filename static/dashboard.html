@@ -349,7 +349,7 @@
                style="flex:2;min-width:220px;background:var(--surface2);border:1px solid var(--border);
                       border-radius:8px;padding:9px 12px;color:var(--text);font-family:var(--mono);
                       font-size:12px;outline:none;" aria-label="🔍 Search by name or username…"/>
-        <select id="sa-filter-status" onchange="applyAdminBizFilters()"
+        <select id="sa-filter-status" aria-label="Filter businesses by status" onchange="applyAdminBizFilters()"
                 style="flex:1;min-width:140px;background:var(--surface2);border:1px solid var(--border);
                        border-radius:8px;padding:9px 12px;color:var(--text);font-family:var(--mono);
                        font-size:12px;outline:none;">
@@ -357,7 +357,7 @@
           <option value="active">Active</option>
           <option value="suspended">Suspended</option>
         </select>
-        <select id="sa-filter-billing" onchange="applyAdminBizFilters()"
+        <select id="sa-filter-billing" aria-label="Filter businesses by plan" onchange="applyAdminBizFilters()"
                 style="flex:1;min-width:140px;background:var(--surface2);border:1px solid var(--border);
                        border-radius:8px;padding:9px 12px;color:var(--text);font-family:var(--mono);
                        font-size:12px;outline:none;">
@@ -571,7 +571,7 @@
       <div class="panel-header"><div class="panel-title"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-upload"/></svg> Export Data <span style="font-weight:400;color:var(--text-dim);font-size:10px;">— every export is audit-logged in the Audit Trail</span></div></div>
       <div class="panel-body" style="padding:14px 16px;">
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-          <select id="sa-export-dataset" style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;
+          <select id="sa-export-dataset" aria-label="Dataset to export" style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;
                   padding:8px 10px;color:var(--text);font-family:var(--mono);font-size:11px;outline:none;">
             <option value="businesses">businesses</option>
             <option value="audit_logs">audit_logs</option>
@@ -1530,12 +1530,12 @@
         <div class="prod-filter-bar">
           <input type="text" id="prod-search" class="prod-filter-input" placeholder="🔍 Search products…"
                  oninput="applyProductFilters()" aria-label="🔍 Search products…"/>
-          <select id="prod-filter-cat" class="prod-filter-select" onchange="applyProductFilters()">
+          <select id="prod-filter-cat" aria-label="Filter products by category" class="prod-filter-select" onchange="applyProductFilters()">
             <!-- Populated dynamically by _populateCategoryFilter() from this
                  business's actual product categories — see dashboard.js -->
             <option value="">All Categories</option>
           </select>
-          <select id="prod-filter-status" class="prod-filter-select" onchange="applyProductFilters()">
+          <select id="prod-filter-status" aria-label="Filter products by status" class="prod-filter-select" onchange="applyProductFilters()">
             <option value="">All Statuses</option>
             <option value="active">Active</option>
             <option value="low_stock">Low Stock</option>
@@ -1543,7 +1543,7 @@
             <option value="missing_image">Missing Image <span id="prod-missing-img-badge"></span></option>
             <option value="has_image">Has Image</option>
           </select>
-          <select id="prod-sort" class="prod-filter-select" onchange="applyProductFilters()">
+          <select id="prod-sort" aria-label="Sort products" class="prod-filter-select" onchange="applyProductFilters()">
             <option value="newest">Newest</option>
             <option value="oldest">Oldest</option>
             <option value="price_asc">Price Low → High</option>
@@ -1674,7 +1674,7 @@
               <!-- Options are cloned from #product-category (Add Product form)
                    by openProdEdit() rather than duplicated here, since that
                    list is large — keeps both selects in sync automatically. -->
-              <select id="edit-prod-category" style="width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:10px 12px;color:var(--text);font-family:var(--mono);font-size:12px;outline:none;">
+              <select id="edit-prod-category" aria-label="Product category" style="width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:10px 12px;color:var(--text);font-family:var(--mono);font-size:12px;outline:none;">
                 <option value="">Select category…</option>
               </select>
             </div>
@@ -3514,7 +3514,7 @@
             <div class="form-group" style="margin-top:18px;">
               <label>Accent Colour <span style="opacity:.5;font-weight:400;font-size:10px;">— overrides theme button &amp; link colour</span></label>
               <div style="display:flex;align-items:center;gap:10px;margin-top:6px;flex-wrap:wrap;">
-                <input type="color" id="sg-accent-color" value="#22c55e"
+                <input type="color" id="sg-accent-color" aria-label="Accent colour" value="#22c55e"
                        oninput="sgPreviewAccent(this.value)"
                        style="width:44px;height:44px;border-radius:8px;border:2px solid var(--border);cursor:pointer;background:none;padding:2px;flex-shrink:0;"/>
                 <div style="display:flex;gap:5px;flex-wrap:wrap;flex:1;">
@@ -4305,7 +4305,7 @@
       <div style="margin-top:16px;">
         <div style="font-family:var(--mono);font-size:10px;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px;margin-bottom:6px;">Update status</div>
         <div style="display:flex;gap:8px;">
-          <select id="order-drawer-status-select" style="flex:1;background:var(--surface2);border:1px solid var(--border);color:var(--text);font-family:var(--mono);font-size:12px;padding:8px 10px;border-radius:8px;"></select>
+          <select id="order-drawer-status-select" aria-label="Order status" style="flex:1;background:var(--surface2);border:1px solid var(--border);color:var(--text);font-family:var(--mono);font-size:12px;padding:8px 10px;border-radius:8px;"></select>
           <button class="btn btn-primary" style="font-size:12px;padding:8px 14px;" onclick="updateOrderStatusFromDrawer()">Save</button>
         </div>
       </div>

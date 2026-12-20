@@ -246,6 +246,7 @@ def get_order_by_paypal_id(paypal_order_id: str) -> Optional[dict]:
     """
     Look up an internal order by PayPal's order ID.
     Used by the PayPal webhook handler to find which order was paid.
+    None means no such order; a database error RAISES so callers can ask for a retry.
     """
     if not paypal_order_id:
         return None
@@ -264,7 +265,7 @@ def get_order_by_paypal_id(paypal_order_id: str) -> Optional[dict]:
         return order
     except Exception as exc:
         log.error("get_order_by_paypal_id error  paypal_id=%s  exc=%s", paypal_order_id, exc)
-        return None
+        raise
 
 
 def get_dashboard_stats(business_id: int) -> dict:
