@@ -230,3 +230,11 @@ def test_recording_is_thread_safe_enough(db):
     ts = [threading.Thread(target=lambda: jr.record("x", status="ok", started_at=now())) for _ in range(10)]
     [t.start() for t in ts]; [t.join() for t in ts]
     assert len(db.runs) == 10
+
+
+def test_pruning_runs_on_a_host_that_has_only_just_booted(db, monkeypatch):
+    """monotonic() is uptime on Linux: "never pruned" must not read as "pruned a moment ago"."""
+    monkeypatch.setattr(jr.time, "monotonic", lambda: 30.0)
+    db.runs.append({"job": "old", "status": "ok", "started_at": (now() - timedelta(days=90)).isoformat()})
+    jr.record("x", status="ok", started_at=now())
+    assert db.deletes == 1

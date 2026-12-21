@@ -34,7 +34,7 @@ EXPECTED_EVERY_HOURS = {
 
 _ready = None
 _ready_at = 0.0
-_last_prune = 0.0
+_last_prune = float("-inf")   # never pruned: monotonic() can be under _PRUNE_EVERY on a new host
 
 
 def _now():
@@ -61,7 +61,7 @@ def _available() -> bool:
 
 def _reset_for_tests() -> None:
     global _ready, _ready_at, _last_prune, _last_claim_prune
-    _ready, _ready_at, _last_prune, _last_claim_prune = None, 0.0, 0.0, 0.0
+    _ready, _ready_at, _last_prune, _last_claim_prune = None, 0.0, float("-inf"), float("-inf")
 
 
 def counts_from(result) -> dict:
@@ -129,7 +129,7 @@ def run_tracked(job: str, fn, *args, **kwargs):
 _CLAIM_KIND_PREFIX = "job:"
 _CLAIM_BUSINESS_ID = 0            # job-level claims belong to no business (notification_log has no FK)
 _CLAIM_RETENTION_DAYS = 7
-_last_claim_prune = 0.0
+_last_claim_prune = float("-inf")
 
 
 def claim_run(job: str, slot_key) -> bool:
