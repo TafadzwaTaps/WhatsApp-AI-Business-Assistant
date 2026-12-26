@@ -246,7 +246,7 @@ footer a{color:var(--green);}
   <div class="toggle-wrap">
     <span class="toggle-lbl on" id="lbl-mo">Monthly</span>
     <div class="toggle" id="billing-tog" onclick="toggleBilling()"><div class="knob"></div></div>
-    <span class="toggle-lbl" id="lbl-yr">Annual &nbsp;<span class="save-chip">Save 20%</span></span>
+    <span class="toggle-lbl" id="lbl-yr">Annual &nbsp;<span class="save-chip">Save 17%</span></span>
   </div>
 </div>
 
@@ -281,7 +281,7 @@ footer a{color:var(--green);}
     <div class="plan-name">Starter</div>
     <div class="price-row">
       <span class="curr">$</span>
-      <span class="amount" id="p-starter">4.99</span>
+      <span class="amount" id="p-starter">6.99</span>
     </div>
     <div class="period">USD per month</div>
     <div class="annual-note" id="note-starter">Billed monthly</div>
@@ -316,7 +316,7 @@ footer a{color:var(--green);}
     <div class="plan-name">Growth</div>
     <div class="price-row">
       <span class="curr">$</span>
-      <span class="amount" id="p-growth">12</span>
+      <span class="amount" id="p-growth">16</span>
     </div>
     <div class="period">USD per month</div>
     <div class="annual-note" id="note-growth">Billed monthly</div>
@@ -461,8 +461,8 @@ footer a{color:var(--green);}
 // ── State ─────────────────────────────────────────────────────────────────────
 let isAnnual = false;
 let _pricing = {
-  starter_monthly: 4.99, starter_annual: 48,
-  growth_monthly:  12,   growth_annual:  115,
+  starter_monthly: 6.99, starter_annual: 69,
+  growth_monthly:  16,   growth_annual:  159,
   region: 'A', region_label: 'Global', country_code: ''
 };
 
@@ -497,7 +497,7 @@ function toggleBilling() {
 }
 
 function updatePriceDisplay() {
-  const sm = _pricing.starter_monthly || 4.99, sa = _pricing.starter_annual || 48;
+  const sm = _pricing.starter_monthly || 6.99, sa = _pricing.starter_annual || 69;
   const gm = _pricing.growth_monthly,  ga = _pricing.growth_annual;
 
   // Monthly per-month equivalent when annual chosen
@@ -508,7 +508,7 @@ function updatePriceDisplay() {
   document.getElementById('p-growth').textContent  = gPerMo;
 
   document.getElementById('note-starter').innerHTML = isAnnual
-    ? `<s>$${(sm*12).toFixed(0)}</s> → $${sa}/year (save 20%)` : 'Billed monthly';
+    ? `<s>$${(sm*12).toFixed(0)}</s> → $${sa}/year (save 17%)` : 'Billed monthly';
   document.getElementById('note-growth').innerHTML  = isAnnual
     ? `<s>$${(gm*12).toFixed(0)}</s> → $${ga}/year` : 'Billed monthly';
 

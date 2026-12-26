@@ -93,7 +93,7 @@ class _StripeErr(Exception):
     def __init__(self, code="resource_missing"): super().__init__(code); self.code = code
 
 
-def _price(pid, interval="month", amount=499, live=False, active=True, currency="usd"):
+def _price(pid, interval="month", amount=699, live=False, active=True, currency="usd"):
     return {"id": pid, "active": active, "livemode": live, "currency": currency, "unit_amount": amount,
             "recurring": {"interval": interval, "interval_count": 1}, "metadata": {}}
 
@@ -112,8 +112,8 @@ class FakeStripe:
     def __init__(self):
         self.subs, self.customers, self.sessions, self.modifies = {}, {}, [], []
         self.portal_calls, self.refunds = [], 0
-        self.prices = {"price_sm": _price("price_sm", "month", 499), "price_sa": _price("price_sa", "year", 4800),
-                       "price_gm": _price("price_gm", "month", 1200), "price_ga": _price("price_ga", "year", 11500)}
+        self.prices = {"price_sm": _price("price_sm", "month", 699), "price_sa": _price("price_sa", "year", 6900),
+                       "price_gm": _price("price_gm", "month", 1600), "price_ga": _price("price_ga", "year", 15900)}
         self.invoices = []
         self.apply_price_on_modify = True
         outer = self
@@ -881,12 +881,12 @@ def test_missing_stripe_configuration_fails_safe(env, monkeypatch):
 
 # ═══ Pricing consistency, storefront checkout, stored merchant keys ═════════
 
-PUBLISHED = {"starter_monthly": 4.99, "starter_annual": 48, "growth_monthly": 12, "growth_annual": 115}
+PUBLISHED = {"starter_monthly": 6.99, "starter_annual": 69, "growth_monthly": 16, "growth_annual": 159}
 
 
 def test_displayed_prices_match_live_stripe_prices():
-    assert svc.TIERS["starter"]["price_monthly"] == 4.99 and svc.TIERS["starter"]["price_annual"] == 48
-    assert svc.TIERS["growth"]["price_monthly"] == 12 and svc.TIERS["growth"]["price_annual"] == 115
+    assert svc.TIERS["starter"]["price_monthly"] == 6.99 and svc.TIERS["starter"]["price_annual"] == 69
+    assert svc.TIERS["growth"]["price_monthly"] == 16 and svc.TIERS["growth"]["price_annual"] == 159
     for cc in ("US", "PL", "ZW", "NG", "", "XX"):                 # no region sees a different price
         p = svc.get_pricing_for_country(cc)
         assert {k: p[k] for k in PUBLISHED} == PUBLISHED, cc
@@ -900,7 +900,7 @@ def test_client_country_cannot_change_price_id(env):
 def test_amount_or_currency_mismatch_blocks_checkout(env):
     env.fs.prices["price_sm"]["unit_amount"] = 599
     assert "amount" in svc.create_checkout_session(1, "starter", "monthly")["error"]
-    env.fs.prices["price_sm"] = _price("price_sm", "month", 499, currency="pln")
+    env.fs.prices["price_sm"] = _price("price_sm", "month", 699, currency="pln")
     svc._verify_price.__dict__.pop("_cache", None)
     assert "currency" in svc.create_checkout_session(1, "starter", "monthly")["error"]
     assert env.fs.sessions == []

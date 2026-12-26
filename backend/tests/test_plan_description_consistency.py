@@ -32,8 +32,8 @@ def test_starter_has_no_unenforced_monthly_broadcast_cap():
 
 
 def test_prices_unchanged():
-    assert (TIERS["starter"]["price_monthly"], TIERS["starter"]["price_annual"]) == (4.99, 48)
-    assert (TIERS["growth"]["price_monthly"], TIERS["growth"]["price_annual"]) == (12, 115)
+    assert (TIERS["starter"]["price_monthly"], TIERS["starter"]["price_annual"]) == (6.99, 69)
+    assert (TIERS["growth"]["price_monthly"], TIERS["growth"]["price_annual"]) == (16, 159)
 
 
 def test_email_templates_make_no_unlimited_or_wrong_plan_claims():
