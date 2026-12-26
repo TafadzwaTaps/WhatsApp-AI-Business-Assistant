@@ -5418,7 +5418,7 @@ function openCustomerDrawer(customer) {
   document.getElementById('customer-drawer').classList.add('open');
   document.getElementById('drawer-overlay').classList.add('open');
   _focusIntoDrawer('customer-drawer');
-  loadDrawerOrders(phone);
+  if (!(window.CrmProfile && window.CrmProfile.load(customer))) loadDrawerOrders(phone);
   loadDrawerConversation(phone);
   loadDrawerHandoffStatus(phone);
 }

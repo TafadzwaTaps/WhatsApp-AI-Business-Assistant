@@ -864,6 +864,8 @@ app.include_router(chat_router)
 app.include_router(growth_router)
 app.include_router(expansion_router)
 app.include_router(ux_router)
+from routes.crm_routes import router as crm_router      # customer profile and history
+app.include_router(crm_router)
 
 # SaaS extension routers — only registered if import succeeded
 if billing_router:     app.include_router(billing_router)
