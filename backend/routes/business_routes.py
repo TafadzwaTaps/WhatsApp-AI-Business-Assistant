@@ -1467,7 +1467,17 @@ def crm_segments(user=Depends(require_business)):
 def crm_segment_customers(segment: str, user=Depends(require_business)):
     valid = {"vip", "loyal", "regular", "new", "prospect", "all"}
     if segment not in valid: raise HTTPException(400, f"Invalid segment. Use: {', '.join(sorted(valid))}")
-    return crud.get_customers_by_segment(require_business_id(user), segment)
+    bid = require_business_id(user)
+    rows = crud.get_customers_by_segment(bid, segment)
+    try:                      # added field: lets the clients open the profile without a phone in the URL
+        from crud import crm
+        ids = crm.customer_ids_by_phone(bid)
+        rows = [dict(r, customer_id=ids.get(str(r.get("phone"))) or
+                     ids.get("".join(c for c in str(r.get("phone") or "") if c.isdigit())))
+                for r in rows]
+    except Exception as exc:
+        log.warning("crm segments: customer ids unavailable: %s", type(exc).__name__)
+    return rows
 
 
 class CustomerNameUpdate(BaseModel):

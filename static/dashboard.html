@@ -4239,7 +4239,7 @@
         </div>
         <div class="drawer-stat">
           <div class="drawer-stat-val" id="drawer-spent">—</div>
-          <div class="drawer-stat-lbl">Spent</div>
+          <div class="drawer-stat-lbl">Paid</div>
         </div>
         <div class="drawer-stat">
           <div class="drawer-stat-val" id="drawer-last">—</div>
@@ -4251,9 +4251,14 @@
         <button class="btn btn-ghost" style="font-size:12px;flex:1;" onclick="viewOrdersForDrawer()"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-orders"/></svg> View Orders</button>
         <button class="btn btn-ghost" style="font-size:12px;flex:1;color:var(--green);border-color:var(--green-dim);" onclick="quickCampaignDrawer()"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-megaphone"/></svg> Send Message</button>
       </div>
+      <div id="drawer-profile" style="margin-top:14px;"></div>
       <div style="margin-top:16px;">
-        <div style="font-family:var(--mono);font-size:10px;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px;margin-bottom:8px;">Recent Orders</div>
+        <div style="font-family:var(--mono);font-size:10px;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px;margin-bottom:8px;">Orders</div>
         <div id="drawer-orders-list"></div>
+      </div>
+      <div id="drawer-bookings" style="margin-top:16px;display:none;">
+        <div style="font-family:var(--mono);font-size:10px;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px;margin-bottom:8px;">Bookings</div>
+        <div id="drawer-bookings-list"></div>
       </div>
       <!-- UI/UX audit: the drawer had no conversation history at all — this
            reuses the same /chat/conversations/{phone} endpoint Live Inbox
@@ -4332,6 +4337,7 @@
 <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
 <script src="/static/dashboard.js"></script>
+<script src="/static/crm_profile.js"></script>
 <script src="/static/admin_outreach.js"></script>
 <script src="/static/security_center.js"></script>
 <script src="/static/security_cases.js"></script>
