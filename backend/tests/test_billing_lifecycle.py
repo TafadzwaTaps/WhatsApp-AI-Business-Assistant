@@ -113,7 +113,7 @@ class FakeStripe:
         self.subs, self.customers, self.sessions, self.modifies = {}, {}, [], []
         self.portal_calls, self.refunds = [], 0
         self.prices = {"price_sm": _price("price_sm", "month", 699), "price_sa": _price("price_sa", "year", 6900),
-                       "price_gm": _price("price_gm", "month", 1600), "price_ga": _price("price_ga", "year", 15900)}
+                       "price_gm": _price("price_gm", "month", 1599), "price_ga": _price("price_ga", "year", 15900)}
         self.invoices = []
         self.apply_price_on_modify = True
         outer = self
@@ -881,12 +881,12 @@ def test_missing_stripe_configuration_fails_safe(env, monkeypatch):
 
 # ═══ Pricing consistency, storefront checkout, stored merchant keys ═════════
 
-PUBLISHED = {"starter_monthly": 6.99, "starter_annual": 69, "growth_monthly": 16, "growth_annual": 159}
+PUBLISHED = {"starter_monthly": 6.99, "starter_annual": 69, "growth_monthly": 15.99, "growth_annual": 159}
 
 
 def test_displayed_prices_match_live_stripe_prices():
     assert svc.TIERS["starter"]["price_monthly"] == 6.99 and svc.TIERS["starter"]["price_annual"] == 69
-    assert svc.TIERS["growth"]["price_monthly"] == 16 and svc.TIERS["growth"]["price_annual"] == 159
+    assert svc.TIERS["growth"]["price_monthly"] == 15.99 and svc.TIERS["growth"]["price_annual"] == 159
     for cc in ("US", "PL", "ZW", "NG", "", "XX"):                 # no region sees a different price
         p = svc.get_pricing_for_country(cc)
         assert {k: p[k] for k in PUBLISHED} == PUBLISHED, cc

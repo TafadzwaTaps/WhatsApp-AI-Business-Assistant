@@ -10,7 +10,7 @@ from services import pricing_display as pd
 
 ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
 RATES = json.dumps({"as_of": "2026-11-01", "rates": {"GBP": 0.8, "EUR": 0.9, "JPY": 150, "PLN": 4.0, "ZAR": 18.0}})
-PRICES = {"starter_monthly": 6.99, "starter_annual": 69, "growth_monthly": 16, "growth_annual": 159}
+PRICES = {"starter_monthly": 6.99, "starter_annual": 69, "growth_monthly": 15.99, "growth_annual": 159}
 
 
 @pytest.fixture
@@ -40,7 +40,7 @@ def test_without_configured_rates_no_estimate_is_returned_and_nothing_is_invente
 def test_estimate_is_computed_from_the_usd_price_and_labelled(rates):
     est = endpoint("GB")["local_estimate"]
     assert est["currency"] == "GBP" and est["estimate"] is True and est["rates_as_of"] == "2026-11-01"
-    assert est["prices"] == {"starter_monthly": 5.59, "starter_annual": 55.2, "growth_monthly": 12.8, "growth_annual": 127.2}
+    assert est["prices"] == {"starter_monthly": 5.59, "starter_annual": 55.2, "growth_monthly": 12.79, "growth_annual": 127.2}
     assert "Estimate only" in est["disclaimer"] and "USD" in est["disclaimer"]
 
 
@@ -85,7 +85,7 @@ def test_country_header_detection_still_works(monkeypatch, rates):
 def test_plan_definitions_and_checkout_inputs_are_unchanged():
     from billing import stripe_service as ss
     for region in ss.PRICING_REGIONS.values():
-        assert (region["starter_monthly"], region["starter_annual"], region["growth_monthly"], region["growth_annual"]) == (6.99, 69, 16, 159)
+        assert (region["starter_monthly"], region["starter_annual"], region["growth_monthly"], region["growth_annual"]) == (6.99, 69, 15.99, 159)
 
 
 def test_billing_code_never_uses_display_estimates():
@@ -135,7 +135,7 @@ def test_estimate_rendering_only_trusts_well_formed_data():
 def test_landing_keeps_static_usd_prices_and_seo_markup():
     html = _page("landing.html")
     assert '"price": "6.99"' in html and '"priceCurrency": "USD"' in html
-    assert "<span>$</span>6.99" in html and "<span>$</span>16" in html and html.count("USD per month") >= 2
+    assert "<span>$</span>6.99" in html and "<span>$</span>15.99" in html and html.count("USD per month") >= 2
 
 
 def test_pricing_page_inline_scripts_parse():

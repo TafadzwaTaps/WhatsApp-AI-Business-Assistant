@@ -100,10 +100,10 @@ TIERS: dict[str, dict] = {
         "stripe_price_id_monthly": os.getenv("STRIPE_PRICE_STARTER_MONTHLY", ""),
         "stripe_price_id_annual":  os.getenv("STRIPE_PRICE_STARTER_ANNUAL",  ""),
     },
-    # ── Growth — $16/month (most popular) ────────────────────────────────────
+    # ── Growth — $15.99/month (most popular) ────────────────────────────────────
     "growth": {
         "label":               "Growth",
-        "price_monthly":       16,
+        "price_monthly":       15.99,
         "price_annual":        159,
         "trial_days":          0,
         "messages_per_day":    1000,    # = core/plan_guard.PLAN_AI_REQUEST_LIMITS["GROWTH"] (AI replies/day)
@@ -142,7 +142,7 @@ TIERS: dict[str, dict] = {
     },
     # Legacy aliases (kept for backward compat with webhooks that stored 'pro'/'business')
     "pro": {
-        "label": "Growth", "price_monthly": 16, "price_annual": 159,
+        "label": "Growth", "price_monthly": 15.99, "price_annual": 159,
         "trial_days": 0, "messages_per_day": -1, "products_limit": -1,
         "campaigns": True, "analytics": True, "multi_agent": False,
         "api_access": False, "priority_support": False, "ai_roles": True,
@@ -151,7 +151,7 @@ TIERS: dict[str, dict] = {
         "stripe_price_id_annual":  os.getenv("STRIPE_PRICE_GROWTH_ANNUAL",  ""),
     },
     "business": {
-        "label": "Growth", "price_monthly": 16, "price_annual": 159,
+        "label": "Growth", "price_monthly": 15.99, "price_annual": 159,
         "trial_days": 0, "messages_per_day": -1, "products_limit": -1,
         "campaigns": True, "analytics": True, "multi_agent": True,
         "api_access": True, "priority_support": True, "ai_roles": True,
@@ -168,7 +168,7 @@ TIERS: dict[str, dict] = {
 # ─────────────────────────────────────────────────────────────────────────────
 # Plans and features are IDENTICAL across all regions.
 # CURRENT STATE: every region uses the same four live USD Stripe Prices
-# (Starter $6.99/mo · $69/yr, Growth $16/mo · $159/yr), so what the pricing
+# (Starter $6.99/mo · $69/yr, Growth $15.99/mo · $159/yr), so what the pricing
 # page shows is exactly what Stripe charges. The region structure is kept so
 # local pricing can be added later: create matching Stripe Prices, then give
 # the region its own amounts and price_ids (and review _price_index()).
@@ -193,7 +193,7 @@ PRICING_REGIONS: dict[str, dict] = {
         },
         "starter_monthly": 6.99,
         "starter_annual":  69,
-        "growth_monthly":  16,
+        "growth_monthly":  15.99,
         "growth_annual":   159,
         "price_ids": {
             "starter_monthly": os.getenv("STRIPE_PRICE_STARTER_MONTHLY",   ""),
@@ -212,7 +212,7 @@ PRICING_REGIONS: dict[str, dict] = {
         },
         "starter_monthly": 6.99,
         "starter_annual":  69,
-        "growth_monthly":  16,
+        "growth_monthly":  15.99,
         "growth_annual":   159,
         "price_ids": {
             "starter_monthly": os.getenv("STRIPE_PRICE_STARTER_MONTHLY", ""),
@@ -230,7 +230,7 @@ PRICING_REGIONS: dict[str, dict] = {
         },
         "starter_monthly": 6.99,
         "starter_annual":  69,
-        "growth_monthly":  16,
+        "growth_monthly":  15.99,
         "growth_annual":   159,
         "price_ids": {
             "starter_monthly": os.getenv("STRIPE_PRICE_STARTER_MONTHLY", ""),
